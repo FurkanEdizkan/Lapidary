@@ -18,12 +18,14 @@ export function loginPath(from: string): string {
 }
 
 /**
- * Where signing in goes: `next` when it is a path on this site, else home. `//host` and `/\host` are another
- * site to a browser, so they go home too.
+ * Where signing in goes: `next` when it is a path on this site, else home. Resolved as the browser will resolve it,
+ * not read by its prefix: `//host`, `/\host` and `/<tab>/host` all start with one slash and are another site.
  */
 export function afterSignIn(next: string | null): string {
-  if (next === null || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
-  return isLogin(next) ? '/' : next
+  if (next === null || !next.startsWith('/')) return '/'
+  const url = new URL(next, window.location.origin)
+  if (url.origin !== window.location.origin || url.pathname === LOGIN_PATH) return '/'
+  return url.pathname + url.search + url.hash
 }
 
 function isLogin(path: string): boolean {

@@ -59,7 +59,9 @@ test('the sign-in page is told where the session ended, and goes back there only
   window.history.pushState({}, '', '/')
 
   expect(session.afterSignIn('/tags/dragon?format=stl')).toBe('/tags/dragon?format=stl')
-  for (const next of [null, '', '//evil.example', '/\\evil.example', 'https://evil.example', '/login', '/login?next=/tags']) {
+  const refused = [null, '', '//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example']
+  refused.push('https://evil.example', '/login', '/login?next=/tags')
+  for (const next of refused) {
     expect(session.afterSignIn(next), String(next)).toBe('/')
   }
 })
