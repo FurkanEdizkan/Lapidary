@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   addSource,
   addSourcePicture,
@@ -72,15 +72,19 @@ export function ImportDialog({
   const settings = useQuery({ queryKey: ['import-settings'], queryFn: fetchImportSettings })
   const fetching = fetchDetails ?? settings.data?.fetchDetails ?? false
 
+  // How many of the picked paths were added before a failure, so a part-way add still scans what it added.
+  const added = useRef(0)
   const add = useMutation({
     mutationFn: async (paths: string[]) => {
       const page = pageUrl.trim()
+      added.current = 0
       for (const at of paths) {
         const source = await addSource(library, {
           path: at,
           pageUrl: page === '' ? null : page,
           fetchDetails: page !== '' && fetching,
         })
+        added.current += 1
         for (const picture of pictures) await addSourcePicture(library, source.id, picture)
       }
       return paths.length
@@ -92,7 +96,10 @@ export function ImportDialog({
       setPageUrl('')
       onScan()
     },
-    onError: (error) => setNote(said(error, strings.addModels.addFailed)),
+    onError: (error) => {
+      setNote(said(error, strings.addModels.addFailed))
+      if (added.current > 0) onScan()
+    },
     // Settled rather than succeeded: an add that failed part-way still added the paths before it.
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['sources', library] }),
   })
