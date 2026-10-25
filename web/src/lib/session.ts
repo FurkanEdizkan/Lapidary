@@ -12,6 +12,24 @@ import type { SessionUser, SetupRequest, SetupStatus, SignIn } from './types'
 export const SETUP_PATH = '/setup'
 export const LOGIN_PATH = '/login'
 
+/** The sign-in page, coming back to `from` (a path and its search) once signed in. */
+export function loginPath(from: string): string {
+  return from === '/' || isLogin(from) ? LOGIN_PATH : `${LOGIN_PATH}?next=${encodeURIComponent(from)}`
+}
+
+/**
+ * Where signing in goes: `next` when it is a path on this site, else home. `//host` and `/\host` are another
+ * site to a browser, so they go home too.
+ */
+export function afterSignIn(next: string | null): string {
+  if (next === null || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
+  return isLogin(next) ? '/' : next
+}
+
+function isLogin(path: string): boolean {
+  return path.split(/[?#]/)[0] === LOGIN_PATH
+}
+
 /**
  * A refusal the server sends with a sentence for a person, and its `code` when it sent one, so a page can put the
  * sentence under the field it is about.
@@ -113,7 +131,7 @@ export function watchSession(go: (path: string) => void) {
       const code = ((await response.clone().json().catch(() => null)) as { code?: string } | null)?.code
       if (code === 'signed_out' || code === 'setup_required') {
         forgetSession()
-        go(code === 'setup_required' ? SETUP_PATH : LOGIN_PATH)
+        go(code === 'setup_required' ? SETUP_PATH : loginPath(window.location.pathname + window.location.search))
       }
     }
     return response

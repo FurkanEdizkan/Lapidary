@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Suspense, lazy, useState } from 'react'
 import { Doorway, Field, INPUT } from '../components/Doorway'
 import { HEADLINE, LEAD, STANDING } from '../components/Page'
-import { Refused, signIn } from '../lib/session'
+import { Refused, afterSignIn, signIn } from '../lib/session'
 import { strings } from '../lib/strings'
 
 /** Lazy, so the wall loads with this page and never with the grid. */
@@ -19,8 +19,9 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const submit = useMutation({
     mutationFn: () => signIn({ username, password }),
-    // A full load rather than a navigation: every query cached under the last person, if any, goes.
-    onSuccess: () => window.location.assign('/'),
+    // A full load rather than a navigation: every query cached under the last person, if any, goes. Back to the
+    // page the session ended on, when it is one of ours.
+    onSuccess: () => window.location.assign(afterSignIn(new URLSearchParams(window.location.search).get('next'))),
   })
   return (
     <Doorway

@@ -47,3 +47,20 @@ test('an api answer that says the session ended sends the person to sign in', as
   await fetch('/api/session', { method: 'POST' })
   expect(go).not.toHaveBeenCalled()
 })
+
+/** A43: a session that ended mid-page came back to the grid, not to the page it ended on. */
+test('the sign-in page is told where the session ended, and goes back there only on this site', async () => {
+  const go = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, { code: 'signed_out' })))
+  window.history.pushState({}, '', '/tags/dragon?format=stl')
+  session.watchSession(go)
+  await fetch('/api/tags')
+  expect(go).toHaveBeenCalledWith('/login?next=%2Ftags%2Fdragon%3Fformat%3Dstl')
+  window.history.pushState({}, '', '/')
+
+  expect(session.afterSignIn('/tags/dragon?format=stl')).toBe('/tags/dragon?format=stl')
+  for (const next of [null, '', '//evil.example', '/\\evil.example', 'https://evil.example', '/login', '/login?next=/tags']) {
+    expect(session.afterSignIn(next), String(next)).toBe('/')
+  }
+})
+
