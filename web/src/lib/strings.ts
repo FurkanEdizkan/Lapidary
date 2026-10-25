@@ -1760,6 +1760,8 @@ export const strings = {
     orphaned: 'No longer fields in this library',
     unset: 'Not set',
     refusedWithoutReason: 'Could not save this field. Reload and try again.',
+    /** A write that did not reach the server, or that the server failed on. */
+    writeFailed: 'Could not save this change to the field. Check that the api service is running, then try again.',
     loadFailed: 'Could not load this library’s fields. Reload to try again.',
     /** A filter's value box, named for the field it filters. */
     filterValue: (label: string) => `${label} is`,
@@ -1792,6 +1794,8 @@ export const strings = {
     close: 'Close',
     loadFailed: 'Could not load this library’s densities. Reload to try again.',
     refusedWithoutReason: 'Could not save this density. Reload and try again.',
+    /** A write that did not reach the server, or that the server failed on. */
+    writeFailed: 'Could not save this density. Check that the api service is running, then try again.',
   },
   sources: {
     /** "Fetch details" (A2): fill the part from its model's page, downloading nothing. */

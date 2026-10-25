@@ -98,3 +98,31 @@ test('a density out of range is refused in the unit it was typed in, not the ser
   expect(await screen.findByText(strings.densities.outOfRange)).toBeTruthy()
   vi.unstubAllGlobals()
 })
+
+test('a density write that fails says so rather than going quiet', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: { method?: string }) =>
+      init?.method === 'PUT'
+        ? { ok: false, status: 500, json: async () => ({}) }
+        : {
+            ok: true,
+            status: 200,
+            json: async () =>
+              url.includes('/facets') ? { formats: [], materials: [{ value: 'AISI 1045 steel', count: 3 }], tags: [] } : [],
+          },
+    ),
+  )
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <DensitiesMenuItem library={LIBRARY} />
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getAllByRole('button', { name: strings.densities.menu }).at(-1) as HTMLElement)
+  const steel = (await screen.findByLabelText(strings.densities.field('AISI 1045 steel'))) as HTMLInputElement
+  fireEvent.change(steel, { target: { value: '7.85' } })
+  fireEvent.submit(steel.closest('form') as HTMLFormElement)
+  expect(await screen.findByText(strings.densities.writeFailed)).toBeTruthy()
+  vi.unstubAllGlobals()
+})
