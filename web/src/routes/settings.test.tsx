@@ -133,3 +133,40 @@ test('imports at once is saved as a number', async () => {
   fireEvent.click(within(field.closest('form') as HTMLElement).getByRole('button', { name: strings.settings.save }))
   await waitFor(() => expect(calls).toContainEqual({ url: '/api/settings/workers', method: 'PUT', body: { workers: 3 } }))
 })
+
+/** A43: a section whose own settings would not load used to vanish without a word. */
+test('a section that cannot load keeps its heading and says so', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/settings/sites'
+        ? { ok: true, status: 200, json: async () => SETTINGS }
+        : { ok: false, status: 500, json: async () => null },
+    ),
+  )
+  renderPage()
+  for (const heading of [strings.settings.serverHeading, strings.settings.wallHeading, strings.settings.foldersHeading]) {
+    const section = (await screen.findByRole('heading', { name: heading })).closest('section') as HTMLElement
+    expect(await within(section).findByText(strings.settings.failed)).toBeTruthy()
+  }
+})
+
+test('a key that is not removed, and an import switch that is not saved, say so', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === 'DELETE') return { ok: false, status: 500, json: async () => null }
+      if (init?.method === 'PUT') return { ok: false, status: 409, json: async () => ({ message: 'Imports are switched off on this install.' }) }
+      if (url === '/api/settings/import') return { ok: true, status: 200, json: async () => ({ fetchDetails: false }) }
+      return { ok: true, status: 200, json: async () => SETTINGS }
+    }),
+  )
+  renderPage()
+  const tv = await row('Thingiverse')
+  fireEvent.click(within(tv).getByRole('button', { name: strings.settings.remove }))
+  expect(await within(tv).findByText(strings.settings.removeFailed)).toBeTruthy()
+  const fetchDetails = await screen.findByRole('checkbox', { name: new RegExp(strings.settings.fetchDetails) })
+  await waitFor(() => expect((fetchDetails as HTMLInputElement).disabled).toBe(false))
+  fireEvent.click(fetchDetails)
+  expect(await screen.findByText('Imports are switched off on this install.')).toBeTruthy()
+})

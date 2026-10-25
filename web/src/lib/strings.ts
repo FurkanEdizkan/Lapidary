@@ -140,6 +140,7 @@ export const strings = {
     remove: 'Remove',
     saveFailed: 'The key was not saved. Check that the server is running, then try again.',
     checkFailed: 'The check could not run. Check that the server is running, then try again.',
+    removeFailed: 'The key was not removed. Check that the server is running, then try again.',
     serverHeading: 'Server',
     /** A28: the admin's switch for the whole sign-in wall. */
     wallHeading: 'Sign-in page',

@@ -1548,7 +1548,7 @@ export async function saveImportSettings(settings: ImportSettings): Promise<Impo
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(settings),
   })
-  if (!response.ok) throw new Error(`import settings returned ${response.status}`)
+  if (!response.ok) throw await sentence(response, `import settings returned ${response.status}`)
   return (await response.json()) as ImportSettings
 }
 
