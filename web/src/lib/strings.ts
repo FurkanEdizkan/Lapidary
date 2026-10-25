@@ -224,6 +224,8 @@ export const strings = {
     people: 'People',
     nobodyElse: 'Nobody else has an account yet. An admin adds people under People.',
     loading: 'Loading…',
+    currentFailed: 'Could not load who this model is shared with, so it cannot be changed yet. Check that the server is running, then try again.',
+    peopleFailed: 'Could not load the people on this install. Check that the server is running, then try again.',
     save: 'Share',
     saving: 'Sharing…',
     readOnly: (owner: string | null) =>

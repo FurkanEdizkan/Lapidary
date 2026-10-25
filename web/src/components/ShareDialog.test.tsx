@@ -54,6 +54,38 @@ function open(parts: PartId[]) {
   )
 }
 
+test('one model cannot be saved before its current shares arrive, so they are never wiped', async () => {
+  const puts: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') puts.push(url)
+      if (url.endsWith('/shares')) return new Promise<Response>(() => {})
+      return json(200, [])
+    }),
+  )
+  open([FLANGE])
+  const share = screen.getByRole('button', { name: strings.sharing.save }) as HTMLButtonElement
+  expect(share.disabled).toBe(true)
+  expect(screen.queryByLabelText(strings.sharing.everyone)).toBeNull()
+  fireEvent.click(share)
+  expect(puts).toEqual([])
+})
+
+test('current shares that fail to load say so, and Save stays off', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => json(500, {})))
+  open([FLANGE])
+  expect(await screen.findByText(strings.sharing.currentFailed)).toBeTruthy()
+  expect((screen.getByRole('button', { name: strings.sharing.save }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('people that fail to load are not shown as "nobody else"', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => json(500, {})))
+  open([FLANGE, GEAR])
+  expect(await screen.findByText(strings.sharing.peopleFailed)).toBeTruthy()
+  expect(screen.queryByText(strings.sharing.nobodyElse)).toBeNull()
+})
+
 test('a refusal without a sentence reaches the person as one of ours, not "sharing returned 502"', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.stubGlobal(
