@@ -32,7 +32,7 @@ export function ProfilePage() {
             {strings.profile.failed}
           </p>
         ) : (
-          <NameForm key={profile.data.displayName ?? ''} initial={profile.data.displayName ?? ''} />
+          <NameForm initial={profile.data.displayName ?? ''} />
         )}
         <PasswordForm />
       </section>
@@ -43,6 +43,12 @@ export function ProfilePage() {
 function NameForm({ initial }: { initial: string }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(initial)
+  // A saved or refetched name replaces the draft. Not a key: remounting after a save lost its "Saved".
+  const [synced, setSynced] = useState(initial)
+  if (initial !== synced) {
+    setSynced(initial)
+    setName(initial)
+  }
   // With no name of your own, the field shows what Lapidary calls you instead: your username (A17's audit).
   const username = currentUser()?.username
   const changed = name !== initial
