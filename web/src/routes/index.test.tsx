@@ -3208,6 +3208,28 @@ test("a query that matches nothing says so, and does not claim the library is em
   expect(screen.queryByText(strings.emptyLibrary.body)).toBeNull();
 });
 
+test("filters that leave nothing say so, not that the library is empty, and clear in one press", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), facets: ok({ formats: [], materials: [], tags: [] }) });
+  const onApplyFilter = vi.fn();
+  renderIndex({ format: "obj", material: "PETG", onApplyFilter });
+
+  expect(await screen.findByText(strings.search.noFilterMatchesTitle)).toBeDefined();
+  expect(screen.queryByText(strings.emptyLibrary.title)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: strings.search.clearFilters }));
+  expect(onApplyFilter).toHaveBeenCalledWith({});
+});
+
+test("clearing a search that found nothing under filters clears the filters too", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), facets: ok({ formats: [], materials: [], tags: [] }) });
+  const onApplyFilter = vi.fn();
+  const onSearch = vi.fn();
+  renderIndex({ q: "bracket", tag: "fixtures", onApplyFilter, onSearch });
+
+  fireEvent.click(await screen.findByRole("button", { name: strings.search.clearSearchAndFilters }));
+  expect(onApplyFilter).toHaveBeenCalledWith({});
+  expect(onSearch).not.toHaveBeenCalled();
+});
+
 /**
  * The narrowed case, which is the one that matters: a query finding nothing *inside a
  * category* has to say it was narrowed, or the reasonable conclusion is that the part is

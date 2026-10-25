@@ -1618,6 +1618,11 @@ export const strings = {
      * the keystroke and simply does not run yet.
      */
     keepTyping: 'Keep typing — searches start at two characters.',
+    /** A format, material, tag or field filter that leaves nothing: the library is not empty, the filters are too narrow. */
+    noFilterMatchesTitle: 'Nothing matches these filters',
+    noFilterMatches: 'No part in this library has everything the filters ask for. Clear them to see the parts again.',
+    clearFilters: 'Clear the filters',
+    clearSearchAndFilters: 'Clear the search and filters',
   },
   images: {
     /**

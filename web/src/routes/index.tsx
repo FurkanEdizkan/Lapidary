@@ -1105,10 +1105,13 @@ export function Index({
           ) : (
             <EmptyLibrary
               filtered={folderId !== undefined}
+              narrowed={format !== undefined || material !== undefined || tag !== undefined || field !== undefined}
               categoryName={selectedFolderName}
               query={q ?? null}
               onWiden={() => onSelectFolder?.(null)}
               onClearSearch={() => onSearch?.('')}
+              // Every filter and the query at once, keeping the category, which has an empty state of its own.
+              onClearFilters={() => onApplyFilter?.(filtersOf({ folderId }))}
               onUpload={() => picker.current?.click()}
               onImport={() => setAdding(true)}
             />
@@ -1249,20 +1252,26 @@ export function Index({
  */
 function EmptyLibrary({
   filtered,
+  narrowed,
   categoryName,
   query,
   onWiden,
   onClearSearch,
+  onClearFilters,
   onUpload,
   onImport,
 }: {
   filtered: boolean
+  /** A format, material, tag or field filter is on: an empty page says nothing about the library. */
+  narrowed: boolean
   categoryName: string | null
   /** The query that found nothing, or `null` when nobody searched. */
   query: string | null
   onWiden: () => void
   /** Drops the query and keeps the category, for the case the sidebar was not the reason. */
   onClearSearch: () => void
+  /** Drops the query and every filter but the category. */
+  onClearFilters: () => void
   /** Opens the folder picker: the first run's quiet second way in. */
   onUpload: () => void
   /** Opens the Import dialog: the first run's one standing control, the lead's first verb. */
@@ -1293,10 +1302,26 @@ function EmptyLibrary({
         */}
         <button
           type="button"
-          onClick={filtered ? onWiden : onClearSearch}
+          onClick={filtered ? onWiden : narrowed ? onClearFilters : onClearSearch}
           className={`${STANDING} mt-4 w-fit`}
         >
-          {filtered ? strings.search.widen : strings.search.clear}
+          {filtered
+            ? strings.search.widen
+            : narrowed
+              ? strings.search.clearSearchAndFilters
+              : strings.search.clear}
+        </button>
+      </div>
+    )
+  }
+  // Before the first run, for the reason the search case is: "this library is empty" is false here.
+  if (narrowed) {
+    return (
+      <div className="max-w-prose">
+        <h2 className={SCOPE}>{strings.search.noFilterMatchesTitle}</h2>
+        <p className={LEAD}>{strings.search.noFilterMatches}</p>
+        <button type="button" onClick={onClearFilters} className={`${STANDING} mt-4 w-fit`}>
+          {strings.search.clearFilters}
         </button>
       </div>
     )
