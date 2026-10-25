@@ -168,7 +168,11 @@ function PersonRow({
             busy={remove.isPending}
             failure={remove.isError ? remove.error.message : null}
             onConfirm={() => remove.mutate()}
-            onCancel={() => setRemoving(false)}
+            onCancel={() => {
+              setRemoving(false)
+              // Opened again, the dialog starts clean rather than with the last attempt's failure.
+              remove.reset()
+            }}
           />
         ) : null}
       </Presence>

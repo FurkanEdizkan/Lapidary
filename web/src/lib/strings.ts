@@ -140,6 +140,7 @@ export const strings = {
     remove: 'Remove',
     saveFailed: 'The key was not saved. Check that the server is running, then try again.',
     checkFailed: 'The check could not run. Check that the server is running, then try again.',
+    removeFailed: 'The key was not removed. Check that the server is running, then try again.',
     serverHeading: 'Server',
     /** A28: the admin's switch for the whole sign-in wall. */
     wallHeading: 'Sign-in page',
@@ -210,6 +211,7 @@ export const strings = {
     menu: 'Account',
     profile: 'Profile',
     signOut: 'Sign out',
+    signOutFailed: 'You are still signed in: the server did not answer. Check that it is running, then try again.',
     people: 'People',
   },
   /** Sharing a model (A4): with everybody on the install, or with chosen people; to look and download. */
@@ -224,6 +226,8 @@ export const strings = {
     people: 'People',
     nobodyElse: 'Nobody else has an account yet. An admin adds people under People.',
     loading: 'Loading…',
+    currentFailed: 'Could not load who this model is shared with, so it cannot be changed yet. Check that the server is running, then try again.',
+    peopleFailed: 'Could not load the people on this install. Check that the server is running, then try again.',
     save: 'Share',
     saving: 'Sharing…',
     readOnly: (owner: string | null) =>
@@ -264,7 +268,6 @@ export const strings = {
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: (name: string) =>
       `${name} can no longer sign in. Their libraries and models become yours, so nothing they added is lost.`,
-    removeConfirm: 'Remove',
     loading: 'Loading people…',
     failed: 'Could not load the people on this install. Check that the server is running, then reload.',
   },
@@ -617,7 +620,6 @@ export const strings = {
     full: (most: number) =>
       `A dashboard holds ${most} widgets, and this one is full. Remove one to add another.`,
     noFilters: 'This library has no saved filters yet. Save one on the grid first.',
-    noLibraries: 'No libraries to show yet.',
   },
   /**
    * The last thing the application can say. A crash inside a route unmounts everything
@@ -633,6 +635,8 @@ export const strings = {
     checking: 'Checking the server…',
     ok: (major: number) => `Connected — PostgreSQL ${major}`,
     failed: 'Could not reach the server. Check that the api and db services are running.',
+    /** A route failed without a sentence of its own (a proxy's 502, a crash). */
+    noAnswer: 'Lapidary could not answer. Check that the server is running, then try again.',
   },
   parts: {
     loading: 'Loading parts…',
@@ -667,14 +671,6 @@ export const strings = {
     approximate: 'approximate',
     approximateDetail:
       'At least one figure on this part is measured from tessellated geometry rather than from analytic CAD entities.',
-    /**
-     * The leading hex of the source blob's BLAKE3, rendered beside the download link.
-     * `DATA.md` §5.1 requires the hash be on screen so a user can check what they got
-     * against what the card claimed. Twelve characters is enough to compare against the
-     * head of `b3sum`'s output by eye, and the whole digest is on the element's title
-     * for anyone who wants to check all of it.
-     */
-    shortHash: (hash: string) => hash.slice(0, 12),
     /**
      * What the file costs on disk, and what it cost before compression. Both figures,
      * because the pair is the point: one number alone cannot say whether zstd bought
@@ -758,7 +754,7 @@ export const strings = {
       `Upload complete — ${settled(ingested, revised, skipped)}.`,
     /**
      * The upload batch this page started cannot be read back. Never a mistyped id — it came
-     * from the commit's `202` — so the advice is to reload, as `render.unknown`'s is.
+     * from the commit's `202` — so the advice is to reload, as `migrate.unknown`'s is.
      */
     batchUnknown:
       'Could not read how the upload is going. The files are queued and continue on the server; reload to pick it up again.',
@@ -784,6 +780,11 @@ export const strings = {
      */
     add: 'Add',
     cancel: 'Cancel',
+    /** The number a person gives a part (owner, A43): typed by its owner, never read off a file. */
+    partNumber: 'Part number',
+    partNumberNone: 'None yet',
+    partNumberRefused: 'The part number was not saved. Check it and try again.',
+    partNumberFailed: 'The part number was not saved. Check that the server is running, then try again.',
     /** A pack (A13): an archive kept as one item, never unpacked. */
     pack: {
       title: 'Inside this pack',
@@ -795,7 +796,7 @@ export const strings = {
       inside: (folder: string) => `All in ${folder}/`,
       size: (value: number) => bytes(value),
     },
-    /** The ⋯ button on a part's page: Render, Move, the storage path and Remove. */
+    /** The ⋯ button on a part's page: Move, Share and Remove. */
     more: 'More actions',
     /** The part page's index of the sections under the studio. */
     sections: 'On this page',
@@ -1001,7 +1002,7 @@ export const strings = {
    * put a number to yet — the fix is copy that does not claim a count it does not have,
    * not a number that quietly means something else.
    *
-   * `failed` and `unknown` exist for the reason `render`'s do: without them the progress
+   * `failed` and `unknown` exist because without them the progress
    * line falls back to `scan`'s, and `scan.failed` says the files "will not appear in the
    * grid" — about models that already exist, are already in the grid, and whose bytes were
    * never at risk. A migration moves a file a part already has; the worst it can do is
@@ -1042,11 +1043,10 @@ export const strings = {
       'Could not read how the file move is going. It was queued by the server and continues there; reload to pick it up again.',
   },
   /**
-   * Why a job failed, as the handler wrote it. `scan.failed` and `render.failed` above
-   * are counts, and a count cannot tell an operator that `/ingest` is not mounted — the
-   * reason can, and `BatchStatus.failed` has carried it since slice 2 with nothing
-   * displaying it. Neutral between a scan and a render because the message itself says
-   * which it was.
+   * Why a job failed, as the handler wrote it. `scan.failed` above is a count, and a count
+   * cannot tell an operator that `/ingest` is not mounted — the reason can, and
+   * `BatchStatus.failed` has carried it since slice 2 with nothing displaying it. Neutral
+   * between kinds of job because the message itself says which it was.
    */
   failure: {
     /**
@@ -1091,11 +1091,6 @@ export const strings = {
     /** A browser on plain http (a LAN install) keeps the clipboard from pages, so the link is shown to copy by hand. */
     linkToCopy: 'Link to this part’s current file',
     /**
-     * The accessible name, because the visible label is identical on every card and
-     * "Download" alone does not say what of. Same shape as `render.partFor`.
-     */
-    originalFor: (name: string) => `Download the original file for ${name}`,
-    /**
      * The revision has no source `file` row, so there are no bytes to hand over and no
      * link to render. Not a disabled control: pressing it again would not help, and
      * something that cannot work must not look like something that can. Says what does
@@ -1105,8 +1100,8 @@ export const strings = {
     noSource:
       'No source file on this revision, so there is nothing to download. Re-scan the library to attach one.',
     /**
-     * A part no slicer reads as it is, a STEP or IGES part, handed to one as a 3MF Lapidary writes
-     * from its mesh. Beside Download, which stays the part's own file.
+     * A part no slicer reads as it is — an OBJ, or a STEP or IGES part kept from before those were refused at
+     * ingest — handed to one as a 3MF Lapidary writes from its mesh. Beside Download, which stays the part's own file.
      */
     forSlicer: '3MF for a slicer',
     forSlicerBuilding: 'Writing the 3MF…',
@@ -1618,9 +1613,8 @@ export const strings = {
   },
   images: {
     /**
-     * A photograph shows what a render cannot: the finish, the colour, the thing next to a
-     * hand. It sits above the render rather than replacing it — the generated view is still
-     * the honest picture of the geometry, and `part_image`'s ordering keeps both.
+     * A part's pictures: photographs, snapshots of its view, pictures from its page. Since R1 they are the only
+     * pictures a part has — nothing renders one — and `part_image`'s ordering puts the card's first.
      */
     title: 'Pictures',
     /**
@@ -1887,7 +1881,7 @@ export const strings = {
     failed:
       'This model could not be drawn in the browser. Download it and open it in your own tool — the file itself is unaffected, and large or unusual meshes are the common reason.',
     /**
-     * A format with no loader in the browser. STEP parts never offer **view** at all, so this is
+     * A format with no loader in the browser. STEP is refused at ingest and never offers **view**, so this is
      * reached by a bookmark or a format added to the button's list before its loader — and it
      * names the format, because "could not be drawn" without it sends somebody to look at the
      * file rather than at us.
@@ -1896,13 +1890,6 @@ export const strings = {
       `Lapidary cannot draw ${format.toUpperCase()} in the browser. Download the file and open it in a tool that reads it.`,
   },
   quickLook: {
-    /**
-     * The card opens a panel rather than navigating, because scanning a library means
-     * looking at one part and then the next one — and a round trip through a full page and
-     * the back button for each of them is the thing that makes a library tiring to go
-     * through.
-     */
-    openFor: (name: string) => `Open ${name}`,
     /**
      * Out to the real page. The dialog is for a look; the page is where the controls that
      * change something live, and it is a URL that can be shared and bookmarked.
@@ -1984,6 +1971,7 @@ export const strings = {
     none: 'No model in this library is tagged yet. Open a model and add a tag to it — a project, a use, a shelf — and it will be here.',
     /** The empty index's way on: the grid, where a model is opened and tagged. */
     openModels: 'Open a model',
+    loading: 'Loading the tags…',
     failed: 'Could not load this library’s tags. Check that the api service is running, then reload.',
     /** The link out of the grid’s filter panel, into the whole library’s tags. */
     all: 'All tags…',

@@ -12,9 +12,9 @@ import './styles.css'
 // and the page says the same true thing about all of them.
 const router = createRouter({ routeTree, defaultErrorComponent: Crash })
 const queryClient = new QueryClient()
-// A session that ends while a page is open sends the person to sign in (A1).
+// A session that ends while a page is open sends the person to sign in (A1), and back here after.
 watchSession((to) => {
-  if (window.location.pathname !== to) void router.navigate({ to })
+  if (window.location.pathname !== to.split('?')[0]) void router.navigate({ href: to })
 })
 
 declare module '@tanstack/react-router' {

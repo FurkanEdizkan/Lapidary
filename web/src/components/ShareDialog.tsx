@@ -35,6 +35,9 @@ export function ShareDialog({ parts, onClose }: { parts: PartId[]; onClose: () =
   // Untouched, a selection's own switches are left as they are: saving several must not reset them all.
   const [onWall, setOnWall] = useState<boolean | null>(null)
   const [chosen, setChosen] = useState<UserId[] | null>(null)
+  // One part's choices wait for its current shares: saving before they arrive would send "nobody" and
+  // take every existing share away.
+  const ready = one === undefined || current.data !== undefined
   const isEveryone = everyone ?? current.data?.everyone ?? false
   const picked = chosen ?? current.data?.people ?? []
   const me = currentUser()?.id
@@ -47,13 +50,14 @@ export function ShareDialog({ parts, onClose }: { parts: PartId[]; onClose: () =
         if (onWall !== null) await savePartWall(part, onWall)
       }
     },
-    onSuccess: () => {
+    // Settled, not succeeded: several parts can fail half way, and the ones already saved have changed.
+    onSettled: () => {
       for (const part of parts) {
         void queryClient.invalidateQueries({ queryKey: ['shares', part] })
         void queryClient.invalidateQueries({ queryKey: ['part-wall', part] })
       }
-      onClose()
     },
+    onSuccess: onClose,
   })
   const toggle = (id: UserId) =>
     setChosen(picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id])
@@ -61,55 +65,71 @@ export function ShareDialog({ parts, onClose }: { parts: PartId[]; onClose: () =
   return (
     <Dialog title={strings.sharing.title(parts.length)} onClose={onClose}>
       <p className={LEAD}>{strings.sharing.lead}</p>
-      <label className={`mt-4 ${CHECK}`}>
-        <input
-          type="checkbox"
-          checked={isEveryone}
-          onChange={(event) => setEveryone(event.target.checked)}
-          className="size-4 accent-[var(--color-dim)]"
-        />
-        {strings.sharing.everyone}
-      </label>
-      <label className={`mt-2 ml-6 ${CHECK} ${isEveryone ? '' : 'text-[var(--color-muted)]'}`}>
-        <input
-          type="checkbox"
-          checked={isEveryone && (onWall ?? wall.data?.on ?? true)}
-          disabled={!isEveryone}
-          onChange={(event) => setOnWall(event.target.checked)}
-          className="size-4 accent-[var(--color-dim)]"
-        />
-        {strings.sharing.wall}
-      </label>
-      <p className="mt-1 ml-12 text-xs text-[var(--color-muted)]">{strings.sharing.wallHint}</p>
-      {/* A legend will not sit inside a fieldset's border-top, so the rule is a wrapper's. */}
-      <div className={DIALOG_SECTION}>
-        <fieldset>
-          <legend className={SECTION_TITLE}>{strings.sharing.people}</legend>
-          {people.isPending ? (
-            <p className="mt-2 text-sm text-[var(--color-muted)]">{strings.sharing.loading}</p>
-          ) : others.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--color-dim)]">{strings.sharing.nobodyElse}</p>
-          ) : (
-            <ul role="list" className="mt-2 flex flex-col gap-1">
-              {others.map((person) => (
-                <li key={person.id}>
-                  <label className={CHECK}>
-                    <input
-                      type="checkbox"
-                      checked={isEveryone || picked.includes(person.id)}
-                      disabled={isEveryone}
-                      onChange={() => toggle(person.id)}
-                      className="size-4 accent-[var(--color-dim)]"
-                    />
-                    {person.displayName ?? person.username}
-                    <span className="tabular text-[11px] text-[var(--color-muted)]">{person.username}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </fieldset>
-      </div>
+      {current.isError ? (
+        <p role="alert" className="mt-4 text-sm text-[var(--color-text)]">
+          {strings.sharing.currentFailed}
+        </p>
+      ) : !ready ? (
+        <p role="status" className="mt-4 text-sm text-[var(--color-muted)]">
+          {strings.sharing.loading}
+        </p>
+      ) : (
+        <>
+          <label className={`mt-4 ${CHECK}`}>
+            <input
+              type="checkbox"
+              checked={isEveryone}
+              onChange={(event) => setEveryone(event.target.checked)}
+              className="size-4 accent-[var(--color-dim)]"
+            />
+            {strings.sharing.everyone}
+          </label>
+          <label className={`mt-2 ml-6 ${CHECK} ${isEveryone ? '' : 'text-[var(--color-muted)]'}`}>
+            <input
+              type="checkbox"
+              checked={isEveryone && (onWall ?? wall.data?.on ?? true)}
+              disabled={!isEveryone}
+              onChange={(event) => setOnWall(event.target.checked)}
+              className="size-4 accent-[var(--color-dim)]"
+            />
+            {strings.sharing.wall}
+          </label>
+          <p className="mt-1 ml-12 text-xs text-[var(--color-muted)]">{strings.sharing.wallHint}</p>
+          {/* A legend will not sit inside a fieldset's border-top, so the rule is a wrapper's. */}
+          <div className={DIALOG_SECTION}>
+            <fieldset>
+              <legend className={SECTION_TITLE}>{strings.sharing.people}</legend>
+              {people.isPending ? (
+                <p className="mt-2 text-sm text-[var(--color-muted)]">{strings.sharing.loading}</p>
+              ) : people.isError ? (
+                <p role="alert" className="mt-2 text-sm text-[var(--color-text)]">
+                  {strings.sharing.peopleFailed}
+                </p>
+              ) : others.length === 0 ? (
+                <p className="mt-2 text-sm text-[var(--color-dim)]">{strings.sharing.nobodyElse}</p>
+              ) : (
+                <ul role="list" className="mt-2 flex flex-col gap-1">
+                  {others.map((person) => (
+                    <li key={person.id}>
+                      <label className={CHECK}>
+                        <input
+                          type="checkbox"
+                          checked={isEveryone || picked.includes(person.id)}
+                          disabled={isEveryone}
+                          onChange={() => toggle(person.id)}
+                          className="size-4 accent-[var(--color-dim)]"
+                        />
+                        {person.displayName ?? person.username}
+                        <span className="tabular text-[11px] text-[var(--color-muted)]">{person.username}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+          </div>
+        </>
+      )}
       {save.isError ? (
         <p role="alert" className="mt-3 text-sm text-[var(--color-text)]">
           {save.error.message}
@@ -121,9 +141,9 @@ export function ShareDialog({ parts, onClose }: { parts: PartId[]; onClose: () =
         </button>
         <button
           type="button"
-          disabled={save.isPending}
+          disabled={save.isPending || !ready}
           onClick={() => save.mutate()}
-          className={save.isPending ? DIALOG_QUIET : STANDING}
+          className={save.isPending || !ready ? DIALOG_QUIET : STANDING}
         >
           {save.isPending ? strings.sharing.saving : strings.sharing.save}
         </button>

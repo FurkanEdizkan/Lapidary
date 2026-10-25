@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { useRef } from 'react'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { AppFrame } from './AppFrame'
 import { DropOverlay, UploadButton } from './Upload'
 import { strings } from '../lib/strings'
@@ -10,6 +10,8 @@ vi.mock('../lib/upload', () => ({
   filesFromDrop: vi.fn(async () => [{ file: new File(['solid'], 'spur-gear-m1-z20-lp-2020-01.stl'), path: 'gears/spur-gear-m1-z20-lp-2020-01.stl' }]),
   filesFromInput: vi.fn(() => []),
 }))
+
+afterEach(() => vi.unstubAllGlobals())
 
 /** Under a router, because the places are links. */
 function renderInRouter(ui: () => React.ReactNode, at = '/') {
@@ -75,6 +77,30 @@ test('the drawer opens, and Escape closes it and returns to its button', async (
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(open.getAttribute('aria-expanded')).toBe('false')
   expect(document.activeElement).toBe(open)
+})
+
+/** A43: Tab walked out of the open drawer into the page behind its scrim. */
+test('the open drawer is a modal dialog, and the header and page behind it are inert', async () => {
+  renderInRouter(() => (
+    <AppFrame current="parts" rail={<p>{strings.folders.root}</p>}>
+      <p>{strings.parts.loading}</p>
+    </AppFrame>
+  ))
+  const open = await screen.findByRole('button', { name: strings.frame.openDrawer })
+  const page = screen.getByText(strings.parts.loading)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(page.closest('[inert]')).toBeNull()
+
+  fireEvent.click(open)
+  const drawer = screen.getByRole('dialog', { name: strings.frame.openDrawer })
+  expect(drawer.getAttribute('aria-modal')).toBe('true')
+  expect(open.closest('header')?.hasAttribute('inert')).toBe(true)
+  expect(page.closest('[inert]')).not.toBeNull()
+  expect(drawer.closest('[inert]')).toBeNull()
+
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(open.closest('[inert]')).toBeNull()
+  expect(page.closest('[inert]')).toBeNull()
 })
 
 /**
@@ -233,4 +259,19 @@ test('the Lapidary mark is a link to the grid', async () => {
   ), '/dashboard')
   const home = await screen.findByRole('link', { name: strings.appName })
   expect(home.getAttribute('href')).toBe('/')
+})
+
+/** A43: signing out forgot the session and left before the server had ended it. */
+test('a sign-out the server refuses says so and leaves nobody signed half out', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 502 })))
+  renderInRouter(() => (
+    <AppFrame current="parts">
+      <p>{strings.parts.loading}</p>
+    </AppFrame>
+  ))
+  await screen.findByRole('button', { name: strings.user.menu })
+  const menu = document.getElementById('user-menu') as HTMLElement
+  fireEvent.click(within(menu).getByText(strings.user.signOut))
+  expect(await within(menu).findByText(strings.user.signOutFailed)).toBeTruthy()
+  expect(fetch).toHaveBeenCalledWith('/api/session', { method: 'DELETE' })
 })

@@ -77,7 +77,11 @@ export function TagsPage({ library, order }: { library: LibraryId; order?: 'name
           <p role="alert" className="mt-6 max-w-[70ch] text-sm text-[var(--color-muted)]">
             {strings.tagIndex.failed}
           </p>
-        ) : tags.data === undefined ? null : tags.data.length === 0 ? (
+        ) : tags.data === undefined ? (
+          <p role="status" className="mt-6 text-sm text-[var(--color-muted)]">
+            {strings.tagIndex.loading}
+          </p>
+        ) : tags.data.length === 0 ? (
           <div className="mt-6 flex flex-col items-start gap-4">
             <p className="max-w-[70ch] text-sm text-[var(--color-dim)]">{strings.tagIndex.none}</p>
             {/* An empty page is a way on, not only a sentence (A17's audit): the grid is where a model is tagged. */}

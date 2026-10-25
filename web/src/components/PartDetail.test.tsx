@@ -192,6 +192,26 @@ test('the view is offered for a mesh, mounted only when pressed, and closed when
   vi.unstubAllGlobals()
 })
 
+/** A43: the view was keyed by part alone, so a new revision kept the last file's failed or drawn state. */
+test('a new revision of the part being viewed is a fresh view', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })))
+  mounts.length = 0
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = (part: PartDetail) => (
+    <QueryClientProvider client={client}>
+      <Detail part={part} />
+    </QueryClientProvider>
+  )
+  const mesh = { ...BRACKET, sourceFormat: 'stl' }
+  const { rerender } = render(page(mesh))
+  fireEvent.click(await screen.findByRole('button', { name: strings.viewer.view }))
+  await waitFor(() => expect(mounts).toEqual([mesh.id]))
+  rerender(page({ ...mesh, revision: '01931b6e-0000-7000-8000-00000000bbbc', revLabel: '2' }))
+  await waitFor(() => expect(mounts).toEqual([mesh.id, mesh.id]))
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
 /** A13: a pack lists what its archive holds in Geometry's place, and offers neither a view nor an export. */
 test('a pack lists what is inside it and offers no view and no export', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })))
@@ -545,5 +565,43 @@ test('adding a picture refreshes the grid as well as the gallery', async () => {
       expect.arrayContaining([['part-images', BRACKET.id], ['parts']]),
     ),
   )
+  vi.unstubAllGlobals()
+})
+
+/** A43, for the owner: the part number is typed on the part's page, by its owner, and nowhere else. */
+test('the owner sets the part number with a PUT; anybody else only reads it', async () => {
+  const puts: [string, unknown][] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push([url, JSON.parse(String(init.body))])
+        return { ok: true, status: 204, json: async () => null }
+      }
+      return { ok: true, status: 200, json: async () => [] }
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={BRACKET} recordable />
+    </QueryClientProvider>,
+  )
+  const field = (await screen.findByLabelText(strings.detail.partNumber)) as HTMLInputElement
+  expect(field.value).toBe('')
+  fireEvent.change(field, { target: { value: ' LP-9004-00 ' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() => expect(puts).toEqual([[`/api/parts/${BRACKET.id}/part-number`, { partNumber: 'LP-9004-00' }]]))
+  expect(field.value).toBe('LP-9004-00')
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false, partNumber: 'LP-9004-00' }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('LP-9004-00')).toBeTruthy()
+  expect(screen.queryByLabelText(strings.detail.partNumber)).toBeNull()
+  cleanup()
   vi.unstubAllGlobals()
 })

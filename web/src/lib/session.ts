@@ -12,6 +12,26 @@ import type { SessionUser, SetupRequest, SetupStatus, SignIn } from './types'
 export const SETUP_PATH = '/setup'
 export const LOGIN_PATH = '/login'
 
+/** The sign-in page, coming back to `from` (a path and its search) once signed in. */
+export function loginPath(from: string): string {
+  return from === '/' || isLogin(from) ? LOGIN_PATH : `${LOGIN_PATH}?next=${encodeURIComponent(from)}`
+}
+
+/**
+ * Where signing in goes: `next` when it is a path on this site, else home. Resolved as the browser will resolve it,
+ * not read by its prefix: `//host`, `/\host` and `/<tab>/host` all start with one slash and are another site.
+ */
+export function afterSignIn(next: string | null): string {
+  if (next === null || !next.startsWith('/')) return '/'
+  const url = new URL(next, window.location.origin)
+  if (url.origin !== window.location.origin || url.pathname === LOGIN_PATH) return '/'
+  return url.pathname + url.search + url.hash
+}
+
+function isLogin(path: string): boolean {
+  return path.split(/[?#]/)[0] === LOGIN_PATH
+}
+
 /**
  * A refusal the server sends with a sentence for a person, and its `code` when it sent one, so a page can put the
  * sentence under the field it is about.
@@ -25,9 +45,13 @@ export class Refused extends Error {
   }
 }
 
-async function refusal(response: Response, fallback: string): Promise<Refused> {
+/**
+ * The server's sentence as a `Refused`. Without one (a proxy's 502) it is a plain `Error`, so the page says its own
+ * sentence rather than `what`, which only the console needs.
+ */
+async function refusal(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => null)) as { message?: string; code?: string } | null
-  return new Refused(body?.message ?? fallback, body?.code ?? null)
+  return body?.message ? new Refused(body.message, body.code ?? null) : new Error(what)
 }
 
 /** `GET /api/session`: the person, or why there is none. */
@@ -68,9 +92,10 @@ export async function signIn(request: SignIn): Promise<SessionUser> {
   return (await response.json()) as SessionUser
 }
 
-/** `DELETE /api/session`. */
+/** `DELETE /api/session`. Throws when the server did not end it, so nothing forgets a session that is still open. */
 export async function signOut(): Promise<void> {
-  await fetch('/api/session', { method: 'DELETE' })
+  const response = await fetch('/api/session', { method: 'DELETE' })
+  if (!response.ok) throw new Error(`sign-out returned ${response.status}`)
 }
 
 /**
@@ -113,7 +138,7 @@ export function watchSession(go: (path: string) => void) {
       const code = ((await response.clone().json().catch(() => null)) as { code?: string } | null)?.code
       if (code === 'signed_out' || code === 'setup_required') {
         forgetSession()
-        go(code === 'setup_required' ? SETUP_PATH : LOGIN_PATH)
+        go(code === 'setup_required' ? SETUP_PATH : loginPath(window.location.pathname + window.location.search))
       }
     }
     return response

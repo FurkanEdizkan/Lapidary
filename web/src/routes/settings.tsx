@@ -44,6 +44,17 @@ const FIELD =
 /** A fact's name, over its value. */
 const KEY = 'text-xs text-[var(--color-muted)]'
 
+/** A section's line while what it shows is loading, or has failed to. */
+function Waiting({ failed }: { failed: boolean }) {
+  return failed ? (
+    <p role="alert" className="mt-4 max-w-prose text-[var(--color-muted)]">
+      {strings.settings.failed}
+    </p>
+  ) : (
+    <p className="mt-4 text-[var(--color-muted)]">{strings.settings.loading}</p>
+  )
+}
+
 /**
  * The keys for the sites a model can be imported from (F3). The whole installation's, not one
  * library's, so it carries no library.
@@ -101,12 +112,22 @@ function WallSection() {
     mutationFn: saveWallSetting,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['wall-setting'] }),
   })
-  if (wall.data === undefined) return null
+  const heading = (
+    <h3 id="wall-heading" className={SECTION_TITLE}>
+      {strings.settings.wallHeading}
+    </h3>
+  )
+  if (wall.data === undefined) {
+    return (
+      <section className={SECTION} aria-labelledby="wall-heading">
+        {heading}
+        <Waiting failed={wall.isError} />
+      </section>
+    )
+  }
   return (
     <section className={SECTION} aria-labelledby="wall-heading">
-      <h3 id="wall-heading" className={SECTION_TITLE}>
-        {strings.settings.wallHeading}
-      </h3>
+      {heading}
       <p className={`mt-2 max-w-prose ${HINT}`}>{strings.settings.wallLead}</p>
       <label className="mt-4 flex min-h-6 items-center gap-2 text-sm">
         <input
@@ -143,7 +164,16 @@ function ServerSection() {
       if (!(await followPort(to))) setLost(to)
     },
   })
-  if (server.data === undefined) return null
+  if (server.data === undefined) {
+    return (
+      <section className={SECTION} aria-labelledby="server-heading">
+        <h3 id="server-heading" className={SECTION_TITLE}>
+          {strings.settings.serverHeading}
+        </h3>
+        <Waiting failed={server.isError} />
+      </section>
+    )
+  }
   const locked = server.data.lockedBy
   const movable = locked === null && admin
   const wanted = Number(port)
@@ -264,7 +294,7 @@ function WorkersRow() {
       if (!(await followRestart(thisPort()))) setLost(true)
     },
   })
-  if (current.data === undefined) return null
+  if (current.data === undefined) return <Waiting failed={current.isError} />
   const locked = current.data.lockedBy
   const wanted = Number(workers)
   return (
@@ -356,6 +386,12 @@ function ImportSettingsSection() {
           <span className={HINT}>{strings.settings.fetchDetailsHint}</span>
         </span>
       </label>
+      {current.isError ? <Waiting failed /> : null}
+      {save.isError ? (
+        <p role="alert" className="mt-2 text-sm text-[var(--color-text)]">
+          {save.error.message}
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -409,9 +445,11 @@ function SiteRow({ site, enabled }: { site: SiteSetting; enabled: boolean }) {
   const help = strings.settings.keyHelp[site.site]
   const failure = save.isError
     ? strings.settings.saveFailed
-    : check.isError
-      ? strings.settings.checkFailed
-      : null
+    : remove.isError
+      ? strings.settings.removeFailed
+      : check.isError
+        ? strings.settings.checkFailed
+        : null
   return (
     <li className="flex flex-col gap-2 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -489,7 +527,16 @@ function ModelsFolderSection() {
       if (!(await followRestart(thisPort()))) setLost(true)
     },
   })
-  if (folder.data === undefined) return null
+  if (folder.data === undefined) {
+    return (
+      <section className={SECTION} aria-labelledby="folders-heading">
+        <h3 id="folders-heading" className={SECTION_TITLE}>
+          {strings.settings.foldersHeading}
+        </h3>
+        <Waiting failed={folder.isError} />
+      </section>
+    )
+  }
   const data = folder.data
   const locked = data.lockedBy
   return (

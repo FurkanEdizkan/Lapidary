@@ -21,6 +21,7 @@ import {
   reorderPartImages,
   setImageFraming,
   setPartMaterials,
+  setPartNumber,
   setPartTags,
   unsetPartMaterials,
   uploadPartImage,
@@ -798,6 +799,70 @@ function FieldValue({
   )
 }
 
+/**
+ * The part number, for its owner to type (A43). Saved on Enter or leaving the field, as a field's value is; a blank
+ * clears it, as the route does.
+ */
+function PartNumber({ part }: { part: PartDetailData }) {
+  const queryClient = useQueryClient()
+  const stored = part.partNumber ?? ''
+  const [draft, setDraft] = useState(stored)
+  // A number read back changed replaces the draft, as `FieldValue`'s does, without remounting the input.
+  const [seen, setSeen] = useState(stored)
+  if (seen !== stored) {
+    setSeen(stored)
+    setDraft(stored)
+  }
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const save = useMutation({
+    mutationFn: (next: string | null) => setPartNumber(part.id, next),
+    onMutate: () => setRefusal(null),
+    onSuccess: (result) => {
+      if (result.kind === 'refused') {
+        setRefusal(result.message)
+        return
+      }
+      // The card shows the number too, and search ranks it first.
+      void queryClient.invalidateQueries({ queryKey: ['part', part.id] })
+      void queryClient.invalidateQueries({ queryKey: ['parts'] })
+    },
+  })
+  const commit = () => {
+    const trimmed = draft.trim()
+    setDraft(trimmed)
+    if (trimmed === stored) return
+    save.mutate(trimmed === '' ? null : trimmed)
+  }
+  const id = `part-number-${part.id}`
+  return (
+    <div className="mt-1.5 flex max-w-sm flex-col gap-1 text-sm">
+      <div className="flex items-baseline gap-3">
+        <label htmlFor={id} className="flex-none text-[var(--color-muted)]">
+          {strings.detail.partNumber}
+        </label>
+        <input
+          id={id}
+          value={draft}
+          maxLength={100}
+          disabled={save.isPending}
+          placeholder={strings.detail.partNumberNone}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit()
+          }}
+          className="tabular w-full min-w-0 rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-surface)] px-2 py-1 text-sm focus:border-[var(--color-accent)]"
+        />
+      </div>
+      {refusal === null && !save.isError ? null : (
+        <p role="alert" className="text-xs text-[var(--color-muted)]">
+          {refusal ?? strings.detail.partNumberFailed}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** Loaded only where a browser can draw it: three.js lives in this chunk and nowhere else. */
 const Viewer = lazy(() => import('./Viewer'))
 
@@ -865,11 +930,12 @@ export function Preview({
     return (
       <Suspense fallback={<div className={LAMP}>{poster}</div>}>
         {/*
-          Keyed by part: the quick look and the part page both hand the same Preview a different
-          part without unmounting it, and a view kept across parts keeps the last part's framing.
+          Keyed by part and revision: the quick look and the part page both hand the same Preview a different
+          part without unmounting it, and a view kept across parts keeps the last part's framing. A new revision
+          is a new file, and must not inherit the last one's failure.
         */}
         <Viewer
-          key={part.id}
+          key={`${part.id}:${part.revision}`}
           part={part}
           poster={poster}
           stage
@@ -1052,7 +1118,9 @@ export function Detail({
           {breakable(part.name)}
         </h2>
       )}
-      {part.partNumber === null ? null : (
+      {recordable ? (
+        <PartNumber key={part.id} part={part} />
+      ) : part.partNumber === null ? null : (
         <p className={page ? 'tabular mt-1.5 text-sm text-[var(--color-dim)]' : 'mt-1 text-sm text-[var(--color-muted)]'}>{part.partNumber}</p>
       )}
     </>

@@ -1,6 +1,6 @@
 import { Outlet, createRootRoute, redirect } from '@tanstack/react-router'
 import { MotionRoot } from '../lib/motion-react'
-import { gate } from '../lib/session'
+import { LOGIN_PATH, gate, loginPath } from '../lib/session'
 
 /**
  * A bare shell. Each page renders its own `AppFrame`, because the grid's header controls are
@@ -14,6 +14,8 @@ import { gate } from '../lib/session'
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
     const to = await gate(location.pathname)
+    // Signing in comes back to the page that was asked for.
+    if (to === LOGIN_PATH) throw redirect({ href: loginPath(location.pathname + location.searchStr) })
     if (to !== null) throw redirect({ to })
   },
   component: () => (
