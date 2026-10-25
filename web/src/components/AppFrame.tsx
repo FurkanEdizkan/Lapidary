@@ -314,7 +314,6 @@ export function AppFrame({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDrawerOpen(false)
-      drawerButton.current?.focus()
     }
     // Widened past `md` with the drawer open: there is no drawer there, and the tools it holds belong in the header.
     const wide = typeof window.matchMedia === 'function' ? window.matchMedia(WIDE) : null
@@ -326,6 +325,8 @@ export function AppFrame({
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       wide?.removeEventListener?.('change', onWide)
+      // Back to the button once closed, however it closed: here, after the header has stopped being inert.
+      drawerButton.current?.focus()
     }
   }, [drawerOpen])
 
@@ -362,8 +363,12 @@ export function AppFrame({
           />
         ) : null}
       </Presence>
+      {/* Open, it is a modal over the page; on a wide screen it is the rail column, and no dialog. */}
       <div
         id="drawer"
+        role={drawerOpen ? 'dialog' : undefined}
+        aria-modal={drawerOpen ? true : undefined}
+        aria-label={drawerOpen ? strings.frame.openDrawer : undefined}
         className={`${rail === undefined ? 'md:hidden' : 'w-56 shrink-0'} max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[var(--z-drawer)] max-md:w-72 max-md:max-w-[85vw] max-md:overflow-y-auto max-md:overscroll-contain max-md:border-r max-md:border-[var(--color-border)] max-md:bg-[var(--color-bg)] max-md:p-4 ${
           drawerOpen ? '' : 'max-md:invisible max-md:-translate-x-full'
         }`}
@@ -371,10 +376,7 @@ export function AppFrame({
         <button
           ref={closeDrawer}
           type="button"
-          onClick={() => {
-            setDrawerOpen(false)
-            drawerButton.current?.focus()
-          }}
+          onClick={() => setDrawerOpen(false)}
           aria-label={strings.frame.closeDrawer}
           className="ease-mechanical mb-3 ml-auto flex size-8 items-center justify-center rounded-[var(--radius-ctl)] text-[var(--color-muted)] duration-[var(--duration-fast)] hover:text-[var(--color-text)] md:hidden"
         >
@@ -404,6 +406,7 @@ export function AppFrame({
         */
         <a
           href={skipTo.href}
+          inert={drawerOpen}
           className="ease-mechanical fixed top-4 left-4 z-[var(--z-skip)] -translate-y-20 rounded-sm border border-[var(--color-edge)] bg-[var(--color-surface)] px-3 py-2 text-sm duration-[var(--duration-fast)] focus:translate-y-0"
         >
           {skipTo.label}
@@ -418,7 +421,9 @@ export function AppFrame({
         a translucent ground, and over a white picture Edge falls under 3:1 at any alpha below 100% (2.78:1 at 97%),
         and Graphite under 4.5:1 below 96%. Upload's boundary and the places' labels sit on this ground.
       */}
+      {/* Everything but the drawer is inert while it is open, so Tab cannot leave it for the page behind the scrim. */}
       <header
+        inert={drawerOpen}
         className={`sticky top-0 z-[var(--z-header)] flex h-14 flex-none items-center gap-3 border-b bg-[var(--color-surface)] px-[13px] ${
           scrolled ? 'border-[var(--color-border)]' : 'border-transparent'
         }`}
@@ -516,12 +521,16 @@ export function AppFrame({
         {rail === undefined ? (
           <>
             {panel}
-            {nav ? <PageEnter>{children}</PageEnter> : children}
+            <div inert={drawerOpen} className="contents">
+              {nav ? <PageEnter>{children}</PageEnter> : children}
+            </div>
           </>
         ) : (
           <div className="flex items-start gap-6">
             {panel}
-            {nav ? <PageEnter className="flex min-w-0 flex-1 items-start gap-6">{children}</PageEnter> : children}
+            <div inert={drawerOpen} className="contents">
+              {nav ? <PageEnter className="flex min-w-0 flex-1 items-start gap-6">{children}</PageEnter> : children}
+            </div>
           </div>
         )}
       </main>

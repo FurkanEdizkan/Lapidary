@@ -77,6 +77,30 @@ test('the drawer opens, and Escape closes it and returns to its button', async (
   expect(document.activeElement).toBe(open)
 })
 
+/** A43: Tab walked out of the open drawer into the page behind its scrim. */
+test('the open drawer is a modal dialog, and the header and page behind it are inert', async () => {
+  renderInRouter(() => (
+    <AppFrame current="parts" rail={<p>{strings.folders.root}</p>}>
+      <p>{strings.parts.loading}</p>
+    </AppFrame>
+  ))
+  const open = await screen.findByRole('button', { name: strings.frame.openDrawer })
+  const page = screen.getByText(strings.parts.loading)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(page.closest('[inert]')).toBeNull()
+
+  fireEvent.click(open)
+  const drawer = screen.getByRole('dialog', { name: strings.frame.openDrawer })
+  expect(drawer.getAttribute('aria-modal')).toBe('true')
+  expect(open.closest('header')?.hasAttribute('inert')).toBe(true)
+  expect(page.closest('[inert]')).not.toBeNull()
+  expect(drawer.closest('[inert]')).toBeNull()
+
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(open.closest('[inert]')).toBeNull()
+  expect(page.closest('[inert]')).toBeNull()
+})
+
 /**
  * A21: a current place on every page. A page inside Parts (a part's page, the tag index) marks Parts and keeps it a
  * link back to the grid; the account's pages mark the account button. One marker, always, because it travels by one id.
