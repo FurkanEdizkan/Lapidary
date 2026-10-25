@@ -1187,6 +1187,36 @@ test("scrolling to the end asks the server for the page after the cursor", async
   expect(screen.getByText(strings.parts.showingAll(2))).toBeDefined();
 });
 
+test("a next page that fails keeps the pages already loaded and offers to try again", async () => {
+  // TanStack sets `isError` on a failed `fetchNextPage` as well, and the grid used to swap every
+  // card it held for the full-page "could not load" sentence.
+  const cursor = "01931b6e-0000-7000-8000-0000000a0002";
+  let failNext = true;
+  let call = 0;
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: async () => {
+      call += 1;
+      if (call === 1) return { ok: true, json: async () => ({ parts: [MOTOR_MOUNT], next: cursor }) };
+      if (failNext) return { ok: false, status: 500 };
+      return { ok: true, json: async () => page([HEX_NUT]) };
+    },
+  });
+
+  renderIndex();
+  await screen.findByRole("article", { name: MOTOR_MOUNT.name });
+  scrollToEnd();
+
+  expect(await screen.findByText(strings.parts.moreFailed)).toBeDefined();
+  expect(screen.getByRole("article", { name: MOTOR_MOUNT.name })).toBeDefined();
+  expect(screen.queryByText(strings.parts.failed)).toBeNull();
+
+  failNext = false;
+  fireEvent.click(screen.getByRole("button", { name: strings.parts.retry }));
+  await screen.findByRole("article", { name: HEX_NUT.name });
+  expect(screen.queryByText(strings.parts.moreFailed)).toBeNull();
+});
+
 test("does not count parts before the page has arrived, or when there are none", async () => {
   // A count rendered against a pending or empty page is a claim about a library nothing
   // has looked at yet. The empty state already says what is true there.

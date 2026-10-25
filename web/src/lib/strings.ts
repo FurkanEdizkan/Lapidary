@@ -718,6 +718,9 @@ export const strings = {
     showingSoFar: (count: number) => `${count.toLocaleString('en-US')} parts so far.`,
     loadMore: 'Load more',
     loadingMore: 'Loading…',
+    /** Under a grid that has pages but could not get the next one, or could not refresh them. */
+    moreFailed: 'Could not load more parts. Check that the api service is running, then try again.',
+    retry: 'Try again',
   },
   upload: {
     /** Shown while the drag is over the target, so the page says the drop will land. */

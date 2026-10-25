@@ -1091,7 +1091,9 @@ export function Index({
             text={fieldGone ? strings.fieldGone : strings.fieldUnreadable}
             onWiden={() => onSelectField?.(null, null)}
           />
-        ) : parts.isError ? (
+        ) : parts.isError && parts.data === undefined ? (
+          // Only with nothing to show. TanStack sets `isError` on a failed next page or refetch too, and
+          // the pages already held stay on screen rather than being swapped for this sentence.
           <p className="max-w-prose text-[var(--color-muted)]">{strings.parts.failed}</p>
         ) : loaded.length === 0 ? (
           // An empty page and a page still in flight are different facts, so only a page
@@ -1207,10 +1209,23 @@ export function Index({
               }}
             />
             <MorePages
-              hasMore={parts.hasNextPage}
+              // Not while the last attempt failed: the sentinel would ask again the moment it settled, forever.
+              hasMore={parts.hasNextPage && !parts.isFetchNextPageError}
               fetching={parts.isFetchingNextPage}
               onMore={() => void parts.fetchNextPage()}
             />
+            {parts.isFetchNextPageError || parts.isRefetchError ? (
+              <p role="alert" className="mt-4 max-w-prose text-xs text-[var(--color-muted)]">
+                {strings.parts.moreFailed}{' '}
+                <button
+                  type="button"
+                  onClick={() => void (parts.isFetchNextPageError ? parts.fetchNextPage() : parts.refetch())}
+                  className="underline underline-offset-2"
+                >
+                  {strings.parts.retry}
+                </button>
+              </p>
+            ) : null}
           </>
         )}
       </div>
