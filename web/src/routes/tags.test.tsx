@@ -173,3 +173,10 @@ test('a second library is carried by every link on the page', async () => {
     `/tags?library=${OTHER}&order=name`,
   )
 })
+
+/** A43: while the index was on its way the page under the lead was empty. */
+test('the list says it is loading until it arrives', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  renderAt('/tags')
+  expect((await screen.findByText(strings.tagIndex.loading)).getAttribute('role')).toBe('status')
+})

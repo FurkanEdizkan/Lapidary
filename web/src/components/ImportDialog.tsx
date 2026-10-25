@@ -23,14 +23,12 @@ const FIELD_LABEL = 'flex flex-col gap-1 text-xs text-[var(--color-muted)]'
 const ROW = 'flex min-h-8 items-center gap-2 border-b border-[var(--color-border)] px-2 last:border-b-0'
 
 /**
- * The server's sentence when it sent one, else `fallback`. Without one, `sentence()` in `api.ts` words the
- * error itself as "… returned 500", and a request that never arrived is the browser's `TypeError`; neither
- * is a sentence for a person.
- *
- * ponytail: reads the fallback's wording; an error class for the server's sentences would replace this.
+ * The server's sentence when it sent one, else `fallback`, which says what this dialog was doing. Without one,
+ * `sentence()` in `api.ts` says only that Lapidary did not answer, and a request that never arrived is the browser's
+ * `TypeError`.
  */
 function said(error: Error, fallback: string): string {
-  return error instanceof TypeError || / returned \d+$/.test(error.message) || error.message === ''
+  return error instanceof TypeError || error.message === strings.health.noAnswer || error.message === ''
     ? fallback
     : error.message
 }

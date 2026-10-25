@@ -24,9 +24,9 @@ Status: `open` → `claimed (lane n)` → `ready` → `merged <sha>`.
 | [L3](L3.md) | Mass and materials leftovers | 3 | Rust + web | B0, G2 | `lapidary-api/src/densities.rs`, the part page's mass section, `repo.rs` (wave 3 only), a re-derive path in `lapidary-ingest` | 0051 | merged `3866a62` | `fix/mass-and-materials` |
 | [L4](L4.md) | A query that gave up stops running | 3 | Rust (small) | G4 | `lapidary-db/src/lib.rs`'s pool (`statement_timeout`, `lock_timeout`) | — | merged `fd5c7dd` | `fix/statement-timeouts` |
 | [P3](P3.md) | Tags as places | 3 | web | W0 | `web/src/routes/tags*.tsx`, the tags read, `tags` strings block | — | merged `bd362e4` | `feat/tag-browse` |
-| [P1](P1.md) | Creator releases and packs (A10 opens uploaded zip and 7z; scanned and link-imported archives stay P1's) | 4 | Rust (ingest) | G2, L3 | `lapidary-ingest/src/import.rs`, `lapidary-targets/src/bundle.rs`, the release rows | 0053 | open | `feat/release-import` |
+| [P1](P1.md) | Creator releases and packs (A10 opens uploaded zip and 7z; scanned and link-imported archives stay P1's) | 4 | Rust (ingest) | G2, L3 | `lapidary-ingest/src/import.rs`, `lapidary-targets/src/bundle.rs`, the release rows | next free at claim | open | `feat/release-import` |
 | [P2](P2.md) | Browse by creator | 4 | Rust + web | W0, P1 | the creator read and facet, `web/src/routes/creators*.tsx`, `creators` strings block | — | open | `feat/creator-browse` |
-| [P4](P4.md) | The explore landing | 5 | web | G3, G4, G5, P2, P3 | `web/src/routes/explore.tsx`, `explore` strings block | — | open | `feat/explore-landing` |
+| [P4](P4.md) | The explore landing | 5 | web | G4, G5, P2, P3 | `web/src/routes/explore.tsx`, `explore` strings block | — | open | `feat/explore-landing` |
 | [R1](R1.md) | The card shows a picture; the viewer loads the original | 4 | web (+ one db read) | — | the page query's card picture, `Card.tsx`, `Viewer.tsx`, the engine half of the frontend | — | merged `c96a5a1` | `feat/picture-first` |
 | [R2](R2.md) | OCCT out, STEP and IGES refused by name | 4 | Rust + deploy | — | `sidecar/`, `lapidary-cad/src/occt.rs`, `deploy/Containerfile`, `xtask/src/{verify,deploy}.rs`, `kernel_for` | — | merged `43e7932` | `chore/remove-occt` |
 | [R3](R3.md) | Production stops, and similarity goes with it | 4 | Rust | R1, R2 | `DerivativeKind`, the four producers, `shapes.rs`/`likeness.rs` and their api | 0054 | merged `76eec33` | `chore/stop-rendering` |
@@ -64,7 +64,7 @@ Merge order the lead follows: B0 → W0 → **G3 → G2 → G6** (T1 whenever it
 port block; the ROADMAP Phase 6 ledger; FEATURES rows for similarity and near-duplicates and §8 ("per browser until
 auth"); DATA.md §3.8 (`part_shape`, `part_link`, the profile version rule); ARCHITECTURE's layout and events rows.
 
-**Migration numbers:** 0047–0048 W0 · 0049 G1 · 0050 spare (lead) · 0051 L3 · 0052 L2 · 0053 P1 · 0054 R3 · 0055 R4. Nobody takes the next free
+**Migration numbers:** 0047–0048 W0 · 0049 G1 · 0050 spare (lead) · 0051 L3 · 0052 L2 · 0053 unused (P1 takes the next free at claim) · 0054 R3 · 0055 R4. Nobody takes the next free
 number. `0047` restated `job_outcome_known` to add `profiled`: a later migration that restates it again keeps
 `profiled` and every value before it.
 
@@ -159,7 +159,7 @@ is [`ACCOUNTS.md`](ACCOUNTS.md).
 | [A40](A40.md) | Grid and quick look, made whole | 17 | web | A39 | see [A40.md](A40.md) | — | merged `228234a` | `fix/grid-look` |
 | [A41](A41.md) | First-run setup, filled in and driven end to end | 18 | Rust + web | A40 | see [A41.md](A41.md) | — | merged `14681f8` | `feat/setup-whole` |
 | [A42](A42.md) | Library page, made whole | 19 | web | A41 | see [A42.md](A42.md) | — | open | `fix/library-page` |
-| [A43](A43.md) | Part, people, settings and session, made whole | 19 | web | A41 | see [A43.md](A43.md) | — | open | `fix/pages-session` |
+| [A43](A43.md) | Part, people, settings and session, made whole | 19 | web | A41 | see [A43.md](A43.md) | — | merged `f05db37` | `fix/pages-session` |
 
 **Migration numbers:** 0063 A1 · 0064 A2 · 0065 A3 · 0066 A4.
 

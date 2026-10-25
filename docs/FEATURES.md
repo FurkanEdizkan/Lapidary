@@ -85,10 +85,10 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   part has never moved", deliberately, because nothing acts differently on the two. If a UI
   ever reads it, that 404 starts to matter and belongs in the same change.
 -->
-| B-rep formats: STEP, IGES | 2 |
-| Failed-file drawer with actionable errors and per-file retry | 2 |
+| B-rep formats: STEP, IGES | **[—]** removed (R1–R5) — refused at ingest, by name, with what to export instead |
+| Failed-file drawer with actionable errors and per-file retry | 2, built — the scan’s progress lists each failed file with its reason, a Retry per file and Retry all (`web/src/components/Upload.tsx`) |
 | Watched-folder ingest (agent) | **[—]** removed, S4 — the scan folder covers it |
-| Auto-detect and offer duplicate merge on ingest | 6 |
+| Auto-detect and offer duplicate merge on ingest | **[—]** removed (R1–R5) — an identical file is the same hash; a similar one is its own part |
 
 ## 2. Browse, search, triage
 
@@ -120,7 +120,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   and the memory is that browser's, which is the limit. Amended rather than left to read as
   met by something narrower than it says.
 -->
-| Thumbnails inline from Postgres `bytea`, rendered at ingest or on demand per library | 1 |
+| Thumbnails inline from Postgres `bytea`, rendered at ingest or on demand per library | **[—]** removed (R1–R5) — a card shows a picture somebody added; nothing is rendered |
 | Full-text search over names, tags, materials | 1 |
 <!--
   **Names only.** Recorded 2026-09-08, from the same audit as the stage-names row above.
@@ -144,7 +144,8 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   column takes no STABLE function and `array_to_string` is one. A word of either finds the part.
 -->
 | Trigram search for part numbers and filenames | 1 |
-| Faceted filters: format, material, library, tags, lifecycle | 2 |
+| Faceted filters: format, material, library, tags | 2 |
+| Lifecycle facet | **[—]** removed (R1–R5) |
 <!--
   **Tags since `0022`.** Recorded 2026-09-13. Format, material and tag are facets beside the grid,
   each counted over what the grid shows and narrowed by the others' choices, never its own. Tags
@@ -163,16 +164,16 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
 -->
 | User-defined custom fields, max 8 offered as grid filters. Built (`2484c17`): text, number and choice, one GIN index; a number field filters by a range since goal 5 (`870ac66`), and each choice shows how many parts hold it (`0a193c4`) | 5 |
 | Turkish text search config per library. Built (`aad407e`), then removed at the owner's word (`8bb5ea4`): search is `simple` for every library | 5 |
-| Near-duplicate clustering with fold-into-or-link-as-variant. *"Fold into" is Phase 6's name for merging a duplicate — a soft delete that records the part kept; CLAUDE.md reserves "no merge" for versioning* | 6 |
-| Similarity search by geometry: a 35-float shape profile per part in a plain `real[]`, compared exactly in Rust. *Decided 2026-09-21: no pgvector in Phase 6; the ceiling is about 100k parts a library and the upgrade is one `ALTER`* | 6 |
+| Near-duplicate clustering with fold-into-or-link-as-variant. *"Fold into" is Phase 6's name for merging a duplicate — a soft delete that records the part kept; CLAUDE.md reserves "no merge" for versioning* | **[—]** removed (R1–R5) — identity is the content hash |
+| Similarity search by geometry: a 35-float shape profile per part in a plain `real[]`, compared exactly in Rust. *Decided 2026-09-21: no pgvector in Phase 6; the ceiling is about 100k parts a library and the upgrade is one `ALTER`* | **[—]** removed (R1–R5) |
 
 ## 3. Viewer and measurement
 
 | Feature | Phase |
 |---|---|
-| three.js viewer, glTF + meshopt, LOD streaming | 3 |
-| Prefetch L0 and warm the viewer on hover, L1 on inspector open; the viewer's code also loads once the grid is idle, and the viewer warms as a part's page opens | 3 |
-| Assembly tree navigation, isolate and hide | 3 |
+| three.js viewer, glTF + meshopt, LOD streaming | **[—]** removed (R1–R5) — **view** draws the original mesh, on request only (R1, A11) |
+| Prefetch L0 and warm the viewer on hover, L1 on inspector open; the viewer's code also loads once the grid is idle, and the viewer warms as a part's page opens | **[—]** removed (R1–R5) — nothing loads a model until **view** is pressed |
+| Assembly tree navigation, isolate and hide | **[—]** removed (R1–R5) |
 <!--
   **Isolate and hide since glb-3.** Recorded 2026-09-13. The tree offers Hide/Show and Isolate per
   node, and Show all parts, when the view drew a rung that counts triangles per placed part
@@ -180,8 +181,8 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   picked, so one part among 200 can be measured with the rest hidden. `ROADMAP.md` records the
   check.
 -->
-| Point-to-point, edge length, diameter, angle | 3 |
-| Snap to analytic B-rep entities; exact nominal values | 3 |
+| Edge length, diameter, angle | **[—]** removed (R1–R5) — point-to-point came back on the mesh with A12 |
+| Snap to analytic B-rep entities; exact nominal values | **[—]** removed (R1–R5) |
 <!--
   Planes, cylinders and circular edges since bridge 6. Spheres, tori and cones since goal 4 (`2b19af8`):
   - exact: a sphere's diameter, a torus's tube diameter, and a cone's included angle;
@@ -189,8 +190,8 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
 -->
 
 | Mesh-derived values visibly labelled "approximate" | 3 |
-| Wall thickness | 3 |
-| Section plane. Capped (`13fd3bf`): a closed mesh's cut face is filled, and an open one says why not | 5 |
+| Wall thickness | **[—]** removed (R1–R5) |
+| Section plane. Capped (`13fd3bf`): a closed mesh's cut face is filled, and an open one says why not | **[—]** removed (R1–R5) |
 <!--
   **Early, recorded 2026-09-14.** A cut along X, Y or Z across the part's box, moved with a slider
   and flipped. Picks and wall-thickness rays count only what the cut left drawn. `ROADMAP.md` Phase 5
@@ -198,7 +199,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   walls of its holes. **Capping came after it** (`13fd3bf`): a closed mesh's cut face is filled through
   the stencil buffer, and an open one says why it cannot be.
 -->
-| PMI / GD&T display from AP242 | 5 |
+| PMI / GD&T display from AP242 | **[—]** removed (R1–R5) |
 <!--
   **Listed since bridge 6.** Recorded 2026-09-13. Dimensions with their bounds, geometric
   tolerances with the datums they refer to, and datums, read from an AP242 file's semantic PMI and
@@ -206,7 +207,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   (`d0a9a86`), and checked only against a fixture
   OCCT wrote. `ROADMAP.md` Phase 5 records the check and the limits.
 -->
-| Explode view | 5 |
+| Explode view | **[—]** removed (R1–R5) |
 <!--
   Built in goal 4 (`f128516`), for a rung that counts its placed parts (`extras.parts`):
   - a slider moves each part straight out from the assembly's centre;

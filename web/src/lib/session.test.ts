@@ -47,3 +47,40 @@ test('an api answer that says the session ended sends the person to sign in', as
   await fetch('/api/session', { method: 'POST' })
   expect(go).not.toHaveBeenCalled()
 })
+
+/** A43: a session that ended mid-page came back to the grid, not to the page it ended on. */
+test('the sign-in page is told where the session ended, and goes back there only on this site', async () => {
+  const go = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, { code: 'signed_out' })))
+  window.history.pushState({}, '', '/tags/dragon?format=stl')
+  session.watchSession(go)
+  await fetch('/api/tags')
+  expect(go).toHaveBeenCalledWith('/login?next=%2Ftags%2Fdragon%3Fformat%3Dstl')
+  window.history.pushState({}, '', '/')
+
+  expect(session.afterSignIn('/tags/dragon?format=stl')).toBe('/tags/dragon?format=stl')
+  const refused = [null, '', '//evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example']
+  refused.push('https://evil.example', '/login', '/login?next=/tags')
+  for (const next of refused) {
+    expect(session.afterSignIn(next), String(next)).toBe('/')
+  }
+})
+
+/** A43: signing out forgot the session before the server had ended it. */
+test('a sign-out the server did not confirm throws', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 502 })))
+  await expect(session.signOut()).rejects.toThrow()
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+  await expect(session.signOut()).resolves.toBeUndefined()
+})
+
+/** A43: a proxy's 502 on sign-in showed "sign-in returned 502" on the sign-in page, as a refusal. */
+test('a failure without a sentence is not a refusal', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('Bad Gateway', { status: 502 })))
+  const error = await session.signIn({ username: 'lena', password: 'correct horse' }).catch((e: unknown) => e)
+  expect(error).toBeInstanceOf(Error)
+  expect(error).not.toBeInstanceOf(session.Refused)
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, { message: 'That username and password do not match.', code: 'wrong_password' })))
+  const refused = await session.signIn({ username: 'lena', password: 'wrong' }).catch((e: unknown) => e)
+  expect(refused).toBeInstanceOf(session.Refused)
+})

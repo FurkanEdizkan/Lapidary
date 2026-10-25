@@ -246,6 +246,21 @@ async function fieldWritten(
   throw new Error(`write returned ${response.status}`)
 }
 
+/**
+ * `PUT /api/parts/{id}/part-number` — the number a person gives a part, or `null` to clear it. The owner's
+ * only; refused in the server's sentence when it is too long or the part is gone.
+ */
+export async function setPartNumber(part: PartId, partNumber: string | null): Promise<FieldWritten> {
+  return fieldWritten(
+    await fetch(`/api/parts/${encodeURIComponent(part)}/part-number`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ partNumber }),
+    }),
+    strings.detail.partNumberRefused,
+  )
+}
+
 /** `POST /api/libraries/{id}/fields` — define a field. */
 export async function createField(library: LibraryId, field: NewCustomField): Promise<FieldWritten> {
   return fieldWritten(
@@ -1480,10 +1495,15 @@ export function batchEventsUrl(library: LibraryId, batch: BatchId): string {
   return `/api/libraries/${encodeURIComponent(library)}/jobs/${encodeURIComponent(batch)}/events`
 }
 
-/** A refusal the server sent with a sentence for a person (A2's routes). */
-async function sentence(response: Response, fallback: string): Promise<Error> {
+/**
+ * A refusal the server sent with a sentence for a person (A2's routes). Without one — a proxy's 502, a
+ * crash — the person gets a sentence of ours, and `what` (which route, which status) goes to the console.
+ */
+async function sentence(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => null)) as { message?: string } | null
-  return new Error(body?.message ?? fallback)
+  if (body?.message) return new Error(body.message)
+  console.error(what)
+  return new Error(strings.health.noAnswer)
 }
 
 /** `GET /api/storage/browse?path=` — one folder of the models folder (A2). */
@@ -1543,7 +1563,7 @@ export async function saveImportSettings(settings: ImportSettings): Promise<Impo
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(settings),
   })
-  if (!response.ok) throw new Error(`import settings returned ${response.status}`)
+  if (!response.ok) throw await sentence(response, `import settings returned ${response.status}`)
   return (await response.json()) as ImportSettings
 }
 
