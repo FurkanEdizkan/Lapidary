@@ -391,6 +391,11 @@ export const strings = {
     added: (n: number) => (n === 1 ? 'Added. The library is scanning it now.' : `Added ${n}. The library is scanning them now.`),
     inLibrary: 'In this library',
     nothingAdded: 'Nothing added yet.',
+    /** What the library holds could not be read: not the same as it holding nothing. */
+    sourcesFailed: 'Could not load what this library holds. Check that the server is running, then reopen Import.',
+    /** An add or a remove the server failed on without a sentence of its own, or that never reached it. */
+    addFailed: 'Could not add to this library. Check that the server is running, then try again.',
+    removeFailed: 'Could not remove that from this library. Check that the server is running, then try again.',
     remove: 'Remove',
     removeTitle: (path: string) => `Remove ${path} from this library?`,
     removed: (n: number) =>

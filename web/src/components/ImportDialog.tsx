@@ -23,6 +23,19 @@ const FIELD_LABEL = 'flex flex-col gap-1 text-xs text-[var(--color-muted)]'
 const ROW = 'flex min-h-8 items-center gap-2 border-b border-[var(--color-border)] px-2 last:border-b-0'
 
 /**
+ * The server's sentence when it sent one, else `fallback`. Without one, `sentence()` in `api.ts` words the
+ * error itself as "… returned 500", and a request that never arrived is the browser's `TypeError`; neither
+ * is a sentence for a person.
+ *
+ * ponytail: reads the fallback's wording; an error class for the server's sentences would replace this.
+ */
+function said(error: Error, fallback: string): string {
+  return error instanceof TypeError || / returned \d+$/.test(error.message) || error.message === ''
+    ? fallback
+    : error.message
+}
+
+/**
  * The Import dialog (A2, owner 2026-10-17): a file browser over the models folder. Tick files or
  * folders — or add the folder you are in — optionally with the model's page and pictures, and they
  * are added to this library and scanned where they are. Nothing is copied.
@@ -79,18 +92,23 @@ export function ImportDialog({
       setPicked([])
       setPictures([])
       setPageUrl('')
-      void queryClient.invalidateQueries({ queryKey: ['sources', library] })
       onScan()
     },
-    onError: (error) => setNote(error.message),
+    onError: (error) => setNote(said(error, strings.addModels.addFailed)),
+    // Settled rather than succeeded: an add that failed part-way still added the paths before it.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['sources', library] }),
   })
   const remove = useMutation({
     mutationFn: (source: string) => removeSource(library, source),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['sources', library] })
-      void queryClient.invalidateQueries({ queryKey: ['parts'] })
+      // Its parts left with it, so everything that counts them reads again, as after a bulk action.
+      void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+      void queryClient.invalidateQueries({ queryKey: ['folders', library] })
+      void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+      void queryClient.invalidateQueries({ queryKey: ['storage', library] })
     },
-    onError: (error) => setNote(error.message),
+    onError: (error) => setNote(said(error, strings.addModels.removeFailed)),
   })
 
   const crumbs = path === '' ? [] : path.split('/')
@@ -122,7 +140,7 @@ export function ImportDialog({
           <p className="p-3 text-sm text-[var(--color-muted)]">{strings.addModels.loading}</p>
         ) : listing.isError ? (
           <p role="alert" className="p-3 text-sm text-[var(--color-muted)]">
-            {listing.error.message || strings.addModels.failed}
+            {said(listing.error, strings.addModels.failed)}
           </p>
         ) : listing.data.entries.length === 0 ? (
           <p className="p-3 text-sm text-[var(--color-muted)]">{strings.addModels.empty}</p>
@@ -236,7 +254,11 @@ export function ImportDialog({
 
       <section className={DIALOG_SECTION}>
         <h3 className={SECTION_TITLE}>{strings.addModels.inLibrary}</h3>
-        {sources.data === undefined || sources.data.length === 0 ? (
+        {sources.isError ? (
+          <p role="alert" className="mt-2 text-sm text-[var(--color-muted)]">
+            {strings.addModels.sourcesFailed}
+          </p>
+        ) : sources.data === undefined || sources.data.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--color-muted)]">{strings.addModels.nothingAdded}</p>
         ) : (
           <ul role="list" className="mt-2">
