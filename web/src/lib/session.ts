@@ -45,9 +45,13 @@ export class Refused extends Error {
   }
 }
 
-async function refusal(response: Response, fallback: string): Promise<Refused> {
+/**
+ * The server's sentence as a `Refused`. Without one (a proxy's 502) it is a plain `Error`, so the page says its own
+ * sentence rather than `what`, which only the console needs.
+ */
+async function refusal(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => null)) as { message?: string; code?: string } | null
-  return new Refused(body?.message ?? fallback, body?.code ?? null)
+  return body?.message ? new Refused(body.message, body.code ?? null) : new Error(what)
 }
 
 /** `GET /api/session`: the person, or why there is none. */

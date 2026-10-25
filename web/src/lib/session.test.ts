@@ -73,3 +73,14 @@ test('a sign-out the server did not confirm throws', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
   await expect(session.signOut()).resolves.toBeUndefined()
 })
+
+/** A43: a proxy's 502 on sign-in showed "sign-in returned 502" on the sign-in page, as a refusal. */
+test('a failure without a sentence is not a refusal', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('Bad Gateway', { status: 502 })))
+  const error = await session.signIn({ username: 'lena', password: 'correct horse' }).catch((e: unknown) => e)
+  expect(error).toBeInstanceOf(Error)
+  expect(error).not.toBeInstanceOf(session.Refused)
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, { message: 'That username and password do not match.', code: 'wrong_password' })))
+  const refused = await session.signIn({ username: 'lena', password: 'wrong' }).catch((e: unknown) => e)
+  expect(refused).toBeInstanceOf(session.Refused)
+})
