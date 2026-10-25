@@ -1025,7 +1025,12 @@ export function Index({
           the two things a person on a phone most needs to see, and the rail hides both behind a button.
         */}
         {intro}
-        <DropOverlay onFiles={startUpload} picker={picker} filePicker={filePicker} />
+        <DropOverlay
+          onFiles={startUpload}
+          onUnreadable={() => setUploadNote(strings.upload.unreadable)}
+          picker={picker}
+          filePicker={filePicker}
+        />
         {upload.isPending && uploading !== undefined ? (
           <p role="status" className="mb-4 text-sm text-[var(--color-muted)]">
             {progressLine(uploading)}

@@ -779,6 +779,8 @@ export const strings = {
      * that ended outside the target, and neither is an error worth a red banner.
      */
     empty: 'That drop contained no files.',
+    /** A drop the browser would not let the page read: a folder it refused to walk, or a file it lost on the way. */
+    unreadable: 'Could not read what was dropped. Drop it again, or choose it with Upload instead.',
   },
   detail: {
     /**
