@@ -636,6 +636,12 @@ export function Index({
   // One request for the whole selection, planned first, so a refusal is said on the grid rather
   // than as a page of JSON the browser navigates to. Then a form post, which streams to disk.
   const [exportNote, setExportNote] = useState<string | null>(null)
+  // About the selection it was said for: a different one is a different export, not yet asked for.
+  const [noteFor, setNoteFor] = useState(selected)
+  if (noteFor !== selected) {
+    setNoteFor(selected)
+    setExportNote(null)
+  }
   const exportSelected = async () => {
     const ids = [...selected]
     try {

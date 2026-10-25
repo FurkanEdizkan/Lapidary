@@ -3707,6 +3707,30 @@ test("a library name another library has keeps the dialog open with the reason",
   ).toBe("Tabletop terrain");
 });
 
+test("a failed library create is not said again when the dialog is opened afresh", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT])),
+    libraries: ok(LIBRARIES),
+    libraryCreate: async () => ({ ok: false, status: 500 }),
+  });
+  renderIndex();
+  await openMenu(strings.toolbar.library);
+  fireEvent.click(await screen.findByRole("button", { name: strings.libraries.create }));
+  fireEvent.change(screen.getByRole("textbox", { name: strings.libraries.nameLabel }), {
+    target: { value: "Workshop jigs" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: strings.libraries.createConfirm }));
+  await screen.findByText(strings.libraries.createFailed);
+
+  fireEvent.click(screen.getByRole("button", { name: strings.folders.cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: strings.libraries.create }));
+
+  await screen.findByRole("dialog");
+  expect(screen.queryByText(strings.libraries.createFailed)).toBeNull();
+});
+
 /** A refusal that names itself, the shape `folders.rs` and `derive.rs` both answer with. */
 function conflict(reason: string, message: string) {
   return async (): Promise<StubResponse> => ({
@@ -4304,6 +4328,23 @@ test("exporting a selection plans the bundle, then posts the form the browser do
   expect(form?.action).toMatch(/^\/api\/libraries\/.+\/bundle$/);
   expect(form?.parts.split(",").sort()).toEqual([MOTOR_MOUNT.id, HEX_NUT.id].sort());
   submit.mockRestore();
+});
+
+test("what an export said goes once the selection changes", async () => {
+  const message = "These parts come to 4400000000 bytes as a bundle, and a bundle stops short of 4 GiB. Export them in several smaller bundles.";
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT, HEX_NUT])),
+    bundlePlan: async (): Promise<StubResponse> => ({ ok: false, status: 413, json: async () => ({ message }) }),
+  });
+  renderIndex();
+  fireEvent.click(await screen.findByRole("button", { name: strings.selection.toggle }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: strings.selection.selectPart(MOTOR_MOUNT.name) }));
+  fireEvent.click(screen.getByRole("button", { name: strings.selection.exportBundle }));
+  await screen.findByText(message);
+
+  fireEvent.click(screen.getByRole("checkbox", { name: strings.selection.selectPart(HEX_NUT.name) }));
+  await waitFor(() => expect(screen.queryByText(message)).toBeNull());
 });
 
 /** A bundle the server will not make is refused on the grid, in its words, and nothing downloads. */

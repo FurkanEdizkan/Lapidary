@@ -872,6 +872,37 @@ test('a refused rename keeps the dialog open and says which refusal it was', asy
   expect((nameField() as HTMLInputElement).value).toBe('Scree')
 })
 
+test('a failed create, rename or delete is not said again when its dialog is opened afresh', async () => {
+  stubFetch({
+    folders: ok([TERRAIN]),
+    folderCreate: async () => ({ ok: false, status: 500 }),
+    folderPatch: async () => ({ ok: false, status: 500 }),
+    folderDelete: async () => ({ ok: false, status: 500 }),
+  })
+  renderTree()
+  const reopened = async (open: string, confirm: string, failed: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: open }))
+    if (open === strings.folders.newCategory) typeName('Fasteners')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }))
+    await within(screen.getByRole('dialog')).findByText(failed)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: open }))
+    await screen.findByRole('dialog')
+    return screen.queryByText(failed)
+  }
+
+  const close = async () => {
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  expect(await reopened(strings.folders.newCategory, strings.folders.createConfirm, strings.folders.createFailed)).toBeNull()
+  await close()
+  expect(await reopened(strings.folders.renameFor('Terrain'), strings.folders.renameConfirm, strings.folders.renameFailed)).toBeNull()
+  await close()
+  expect(await reopened(strings.folders.deleteFor('Terrain'), strings.folders.deleteConfirm, strings.folders.deleteFailed)).toBeNull()
+})
+
 /** A name of nothing but spaces is not a name, and the confirm cannot be pressed on one. */
 test('the confirm stays disabled until the name has something in it', async () => {
   stubFetch({ folders: ok([TERRAIN]) })

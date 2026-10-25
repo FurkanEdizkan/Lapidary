@@ -299,6 +299,8 @@ function LibrarySwitcher({
             onCancel={() => {
               setCreating(false)
               setRefusal(null)
+              // Or the failure stays on the mutation and greets the next open of this dialog.
+              add.reset()
             }}
           />
         )}
