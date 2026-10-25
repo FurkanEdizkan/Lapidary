@@ -108,6 +108,11 @@ test('Escape in a dialog opened from the drawer closes the dialog, not the drawe
   fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' })
   expect(screen.queryByRole('dialog', { name: strings.fields.dialogTitle })).toBeNull()
   expect(drawer.getAttribute('aria-expanded')).toBe('true')
+
+  // And Escape pressed on a control in the drawer itself still closes the drawer: the guard is for a dialog
+  // over it, not for the drawer.
+  fireEvent.keyDown(screen.getByRole('button', { name: strings.frame.closeDrawer }), { key: 'Escape' })
+  expect(drawer.getAttribute('aria-expanded')).toBe('false')
 })
 
 /**
