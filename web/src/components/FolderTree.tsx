@@ -120,6 +120,9 @@ function useMovePart(library: LibraryId, onMoved?: () => void) {
       // query under different keys, and `partCount` is what the delete dialog names.
       void queryClient.invalidateQueries({ queryKey: ['parts', library] })
       void queryClient.invalidateQueries({ queryKey: ['folders', library] })
+      // And the counts beside the grid and the totals, as after a bulk move.
+      void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+      void queryClient.invalidateQueries({ queryKey: ['storage', library] })
       onMoved?.()
     },
   })
@@ -264,6 +267,8 @@ export function FolderTree({
       // tree is what has to be re-read.
       void queryClient.invalidateQueries({ queryKey: ['folders', library] })
       void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+      void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+      void queryClient.invalidateQueries({ queryKey: ['storage', library] })
       if (result.kind === 'refused') {
         setDeleteOutcome(strings.folders.deleteGone)
       } else {

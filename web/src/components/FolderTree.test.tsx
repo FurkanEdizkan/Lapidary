@@ -136,10 +136,10 @@ function newClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
-function renderTree(selected: FolderId | null = null) {
+function renderTree(selected: FolderId | null = null, client: QueryClient = newClient()) {
   const onSelect = vi.fn()
   render(
-    <QueryClientProvider client={newClient()}>
+    <QueryClientProvider client={client}>
       <FolderTree library={LIBRARY} selected={selected} onSelect={onSelect} />
     </QueryClientProvider>,
   )
@@ -233,6 +233,29 @@ test('dropping a card on a category files it there, and ignores anything else dr
   expect(fireEvent.dragOver(rocks, draggingFiles)).toBe(true)
   fireEvent.drop(rocks, draggingFiles)
   await waitFor(() => expect(moveCalls(fetchMock)).toHaveLength(1))
+})
+
+test('a move and a delete read the counts beside the grid and the totals again, as a bulk action does', async () => {
+  stubFetch({
+    folders: ok([TERRAIN, ROCKS]),
+    move: ok({}),
+    folderDelete: ok({ foldersDeleted: 1, partsDeleted: 0 }),
+  })
+  const client = newClient()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  renderTree(null, client)
+  const refreshed = () =>
+    ['parts', 'folders', 'facets', 'storage'].every((key) =>
+      invalidate.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify([key, LIBRARY])),
+    )
+
+  fireEvent.drop(await screen.findByRole('button', { name: 'Terrain' }), draggingCliff)
+  await waitFor(() => expect(refreshed()).toBe(true))
+
+  invalidate.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: strings.folders.deleteFor(TERRAIN.name) }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.deleteConfirm }))
+  await waitFor(() => expect(refreshed()).toBe(true))
 })
 
 test('dropping a card on All models files it under no category at all', async () => {
