@@ -3369,6 +3369,24 @@ test("choosing a page size asks for it and remembers it", async () => {
  * The order is remembered per library like the page size, and rides to the route as `sort` —
  * omitted for newest, so every URL the grid sent before keeps its shape.
  */
+test("switching libraries reads the next library's own page size", async () => {
+  // The component is not remounted on a switch, so lazy state kept the first library's choice.
+  window.localStorage.clear();
+  setPageSize(DEFAULT_LIBRARY_ID, 250);
+  const fetchMock = stubFetch({ healthz: ok(HEALTHY), parts: ok(page([MOTOR_MOUNT])) });
+  const switchTo = renderSwitchableIndex(DEFAULT_LIBRARY_ID);
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/libraries/${DEFAULT_LIBRARY_ID}/parts?limit=250`),
+  );
+
+  switchTo(SECOND_LIBRARY_ROW.id);
+
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/libraries/${SECOND_LIBRARY_ROW.id}/parts?limit=50`),
+  );
+  expect(fetchMock).not.toHaveBeenCalledWith(`/api/libraries/${SECOND_LIBRARY_ROW.id}/parts?limit=250`);
+});
+
 test("choosing an order asks for it and remembers it", async () => {
   window.localStorage.clear();
   const fetchMock = stubFetch({ healthz: ok(HEALTHY), parts: ok(page([MOTOR_MOUNT])) });

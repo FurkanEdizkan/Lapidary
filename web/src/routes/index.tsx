@@ -446,6 +446,16 @@ export function Index({
   const [density, setDensityState] = useState<Density>(() => densityFor(library))
   const [layout, setLayoutState] = useState<Layout>(() => layoutFor(library))
   const [sort, setSortState] = useState<Sort>(() => sortFor(library))
+  // Read again when the library changes: switching does not remount this component, so the old
+  // library's choices stayed on screen and the next press wrote them under the new library's key.
+  const [prefsFor, setPrefsFor] = useState(library)
+  if (prefsFor !== library) {
+    setPrefsFor(library)
+    setPageSizeState(pageSizeFor(library))
+    setDensityState(densityFor(library))
+    setLayoutState(layoutFor(library))
+    setSortState(sortFor(library))
+  }
   // A search is in relevance order, so the choice sits out while one runs rather than splitting
   // the cache on a parameter the route ignores. It comes back when the search is cleared.
   const order: Sort = q === undefined ? sort : 'newest'
