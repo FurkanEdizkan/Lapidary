@@ -67,7 +67,11 @@ test('a folder is opened, a file ticked and added with its page and picture, the
 })
 
 /** The dialog over the top of the models folder, with every write answered by `write`. */
-function openImport(write: (url: string, init?: RequestInit) => Response | Promise<Response>, sources: () => Response = () => json(200, [])) {
+function openImport(
+  write: (url: string, init?: RequestInit) => Response | Promise<Response>,
+  sources: () => Response = () => json(200, []),
+  onScan: () => void = () => {},
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -91,7 +95,7 @@ function openImport(write: (url: string, init?: RequestInit) => Response | Promi
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   render(
     <QueryClientProvider client={client}>
-      <ImportDialog library={LIBRARY} onClose={() => {}} onScan={() => {}} onUpload={() => {}} onUploadFolder={() => {}} onFromLink={() => {}} />
+      <ImportDialog library={LIBRARY} onClose={() => {}} onScan={onScan} onUpload={() => {}} onUploadFolder={() => {}} onFromLink={() => {}} />
     </QueryClientProvider>,
   )
   return invalidate
@@ -112,6 +116,36 @@ test('an add the server fails on without a sentence says so in words, and shows 
   expect(await screen.findByText(strings.addModels.addFailed)).toBeTruthy()
   expect(screen.queryByText(/returned 500/)).toBeNull()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sources', LIBRARY] })
+})
+
+test('an add that fails part-way still scans what it added', async () => {
+  let adds = 0
+  const onScan = vi.fn()
+  openImport(
+    () => {
+      adds += 1
+      return adds === 1
+        ? json(201, { id: 'c3d4', path: 'Gridfinity', isFolder: true, pageUrl: null, fetchDetails: false })
+        : json(409, { message: 'Voron is already in this library.' })
+    },
+    undefined,
+    onScan,
+  )
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Gridfinity') }))
+  fireEvent.click(screen.getByRole('checkbox', { name: strings.addModels.select('Voron') }))
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(2) }))
+
+  expect(await screen.findByText('Voron is already in this library.')).toBeTruthy()
+  expect(onScan).toHaveBeenCalledTimes(1)
+})
+
+test('an add that fails on its first path starts no scan', async () => {
+  const onScan = vi.fn()
+  openImport(() => json(409, { message: 'Voron is already in this library.' }), undefined, onScan)
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Voron') }))
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(1) }))
+  await screen.findByText('Voron is already in this library.')
+  expect(onScan).not.toHaveBeenCalled()
 })
 
 test('an add the server refuses shows the server’s own sentence', async () => {

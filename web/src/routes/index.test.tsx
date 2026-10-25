@@ -31,7 +31,7 @@ import {
 import { routeTree } from "../routeTree.gen";
 import { DEFAULT_LIBRARY_ID } from "../lib/api";
 import { strings } from "../lib/strings";
-import { uploadFiles } from "../lib/upload";
+import { importBundle, uploadFiles } from "../lib/upload";
 
 // jsdom's `File` has no `.stream()`, which `hashFile` reads through — `upload.test.ts`
 // runs the transfer engine under node for exactly that reason. What this file owns is
@@ -39,6 +39,7 @@ import { uploadFiles } from "../lib/upload";
 vi.mock("../lib/upload", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/upload")>()),
   uploadFiles: vi.fn(),
+  importBundle: vi.fn(),
 }));
 import type {
   BatchStatus,
@@ -4345,6 +4346,31 @@ test("what an export said goes once the selection changes", async () => {
 
   fireEvent.click(screen.getByRole("checkbox", { name: strings.selection.selectPart(HEX_NUT.name) }));
   await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+});
+
+test("a drop while a bundle imports is refused with a sentence, not uploaded beside it", async () => {
+  vi.mocked(uploadFiles).mockReset();
+  vi.mocked(importBundle).mockReset();
+  vi.mocked(importBundle).mockReturnValue(new Promise(() => {}));
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  const bundle = await waitFor(() => {
+    const input = document.querySelector('input[accept=".zip,application/zip"]');
+    expect(input).not.toBeNull();
+    return input as HTMLInputElement;
+  });
+  fireEvent.change(bundle, { target: { files: [new File(["PK"], "fixture-plates.zip")] } });
+  await waitFor(() => expect(importBundle).toHaveBeenCalledTimes(1));
+
+  fireEvent.change(document.querySelector("input[webkitdirectory]") as HTMLInputElement, {
+    target: { files: [new File(["solid vee\nendsolid vee\n"], "vee-block-40x30-vb-4012.stl")] },
+  });
+  fireEvent.change(bundle, { target: { files: [new File(["PK"], "jaw-set.zip")] } });
+
+  expect(await screen.findByText(strings.upload.busy)).toBeDefined();
+  expect(uploadFiles).not.toHaveBeenCalled();
+  expect(importBundle).toHaveBeenCalledTimes(1);
+  vi.mocked(importBundle).mockReset();
 });
 
 test("Scan and Import bundle close the library menu, as its other entries do", async () => {

@@ -795,7 +795,7 @@ export function Index({
   const startUpload = (picked: PickedFile[]) => {
     // One at a time: the Upload button is busy while one runs, but a drop reaches here all the same, and a
     // second transfer would race the first for the progress line and the batch it hands over.
-    if (upload.isPending) {
+    if (upload.isPending || importing.isPending) {
       setUploadNote(strings.upload.busy)
       return
     }
@@ -1057,7 +1057,9 @@ export function Index({
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
-            if (file !== undefined) importing.mutate(file)
+            if (file === undefined) return
+            if (upload.isPending || importing.isPending) setUploadNote(strings.upload.busy)
+            else importing.mutate(file)
           }}
         />
         {uploadNote === null ? null : (
