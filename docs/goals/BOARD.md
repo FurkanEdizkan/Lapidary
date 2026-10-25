@@ -158,6 +158,8 @@ is [`ACCOUNTS.md`](ACCOUNTS.md).
 | [A39](A39.md) | Ingest and count correctness | 17 | ingest + db + cad | A38 | see [A39.md](A39.md) | — | merged `efad46f` | `fix/ingest-counts` |
 | [A40](A40.md) | Grid and quick look, made whole | 17 | web | A39 | see [A40.md](A40.md) | — | merged `228234a` | `fix/grid-look` |
 | [A41](A41.md) | First-run setup, filled in and driven end to end | 18 | Rust + web | A40 | see [A41.md](A41.md) | — | merged `14681f8` | `feat/setup-whole` |
+| [A42](A42.md) | Library page, made whole | 19 | web | A41 | see [A42.md](A42.md) | — | open | `fix/library-page` |
+| [A43](A43.md) | Part, people, settings and session, made whole | 19 | web | A41 | see [A43.md](A43.md) | — | open | `fix/pages-session` |
 
 **Migration numbers:** 0063 A1 · 0064 A2 · 0065 A3 · 0066 A4.
 
