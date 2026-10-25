@@ -65,3 +65,77 @@ test('a folder is opened, a file ticked and added with its page and picture, the
   ])
   expect(screen.getByRole('status').textContent).toBe(strings.addModels.added(1))
 })
+
+/** The dialog over the top of the models folder, with every write answered by `write`. */
+function openImport(write: (url: string, init?: RequestInit) => Response | Promise<Response>, sources: () => Response = () => json(200, [])) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== undefined) return write(url, init)
+      if (url.startsWith('/api/storage/browse')) {
+        return json(200, {
+          path: '',
+          truncated: false,
+          entries: [
+            { name: 'Gridfinity', path: 'Gridfinity', isFolder: true, sizeBytes: null },
+            { name: 'Voron', path: 'Voron', isFolder: true, sizeBytes: null },
+          ],
+        })
+      }
+      if (url === '/api/settings/import') return json(200, { fetchDetails: false })
+      if (url.endsWith('/sources')) return sources()
+      return json(200, [])
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  render(
+    <QueryClientProvider client={client}>
+      <ImportDialog library={LIBRARY} onClose={() => {}} onScan={() => {}} onUpload={() => {}} onUploadFolder={() => {}} onFromLink={() => {}} />
+    </QueryClientProvider>,
+  )
+  return invalidate
+}
+
+test('an add the server fails on without a sentence says so in words, and shows what was added before it', async () => {
+  let adds = 0
+  const invalidate = openImport(() => {
+    adds += 1
+    return adds === 1
+      ? json(201, { id: 'c3d4', path: 'Gridfinity', isFolder: true, pageUrl: null, fetchDetails: false })
+      : new Response('', { status: 500 })
+  })
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Gridfinity') }))
+  fireEvent.click(screen.getByRole('checkbox', { name: strings.addModels.select('Voron') }))
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(2) }))
+
+  expect(await screen.findByText(strings.addModels.addFailed)).toBeTruthy()
+  expect(screen.queryByText(/returned 500/)).toBeNull()
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sources', LIBRARY] })
+})
+
+test('an add the server refuses shows the server’s own sentence', async () => {
+  const refusal = 'Voron is already in this library.'
+  openImport(() => json(409, { message: refusal }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Voron') }))
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(1) }))
+  expect(await screen.findByText(refusal)).toBeTruthy()
+})
+
+test('what the library holds failing to load is not the same as it holding nothing', async () => {
+  openImport(() => json(200, {}), () => new Response('', { status: 500 }))
+  expect(await screen.findByText(strings.addModels.sourcesFailed)).toBeTruthy()
+  expect(screen.queryByText(strings.addModels.nothingAdded)).toBeNull()
+})
+
+test('removing a source reads the grid, its counts, the tree and the totals again', async () => {
+  const invalidate = openImport(
+    () => new Response(null, { status: 204 }),
+    () => json(200, [{ id: 'c3d4', path: 'Gridfinity', isFolder: true, pageUrl: null, fetchDetails: false }]),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: strings.addModels.remove }))
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['facets', LIBRARY] }))
+  for (const key of ['parts', 'folders', 'storage']) {
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [key, LIBRARY] })
+  }
+})

@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { AppFrame } from './AppFrame'
+import { Dialog } from './Dialog'
 import { DropOverlay, UploadButton } from './Upload'
 import { strings } from '../lib/strings'
 
@@ -77,6 +78,43 @@ test('the drawer opens, and Escape closes it and returns to its button', async (
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(open.getAttribute('aria-expanded')).toBe('false')
   expect(document.activeElement).toBe(open)
+})
+
+/** A dialog opened from inside the drawer owns Escape: it closes, and the drawer it was opened from stays open. */
+test('Escape in a dialog opened from the drawer closes the dialog, not the drawer', async () => {
+  function Rail() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          {strings.fields.menu}
+        </button>
+        {open ? (
+          <Dialog title={strings.fields.dialogTitle} onClose={() => setOpen(false)}>
+            <p>{strings.fields.none}</p>
+          </Dialog>
+        ) : null}
+      </>
+    )
+  }
+  renderInRouter(() => (
+    <AppFrame current="parts" rail={<Rail />}>
+      <p>{strings.parts.loading}</p>
+    </AppFrame>
+  ))
+  const drawer = await screen.findByRole('button', { name: strings.frame.openDrawer })
+  fireEvent.click(drawer)
+  fireEvent.click(screen.getAllByRole('button', { name: strings.fields.menu }).at(-1) as HTMLElement)
+  const dialog = await screen.findByRole('dialog', { name: strings.fields.dialogTitle })
+
+  fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' })
+  expect(screen.queryByRole('dialog', { name: strings.fields.dialogTitle })).toBeNull()
+  expect(drawer.getAttribute('aria-expanded')).toBe('true')
+
+  // And Escape pressed on a control in the drawer itself still closes the drawer: the guard is for a dialog
+  // over it, not for the drawer.
+  fireEvent.keyDown(screen.getByRole('button', { name: strings.frame.closeDrawer }), { key: 'Escape' })
+  expect(drawer.getAttribute('aria-expanded')).toBe('false')
 })
 
 /** A43: Tab walked out of the open drawer into the page behind its scrim. */

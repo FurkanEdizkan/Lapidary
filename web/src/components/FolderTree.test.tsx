@@ -136,10 +136,10 @@ function newClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
-function renderTree(selected: FolderId | null = null) {
+function renderTree(selected: FolderId | null = null, client: QueryClient = newClient()) {
   const onSelect = vi.fn()
   render(
-    <QueryClientProvider client={newClient()}>
+    <QueryClientProvider client={client}>
       <FolderTree library={LIBRARY} selected={selected} onSelect={onSelect} />
     </QueryClientProvider>,
   )
@@ -233,6 +233,29 @@ test('dropping a card on a category files it there, and ignores anything else dr
   expect(fireEvent.dragOver(rocks, draggingFiles)).toBe(true)
   fireEvent.drop(rocks, draggingFiles)
   await waitFor(() => expect(moveCalls(fetchMock)).toHaveLength(1))
+})
+
+test('a move and a delete read the counts beside the grid and the totals again, as a bulk action does', async () => {
+  stubFetch({
+    folders: ok([TERRAIN, ROCKS]),
+    move: ok({}),
+    folderDelete: ok({ foldersDeleted: 1, partsDeleted: 0 }),
+  })
+  const client = newClient()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  renderTree(null, client)
+  const refreshed = () =>
+    ['parts', 'folders', 'facets', 'storage'].every((key) =>
+      invalidate.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify([key, LIBRARY])),
+    )
+
+  fireEvent.drop(await screen.findByRole('button', { name: 'Terrain' }), draggingCliff)
+  await waitFor(() => expect(refreshed()).toBe(true))
+
+  invalidate.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: strings.folders.deleteFor(TERRAIN.name) }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.deleteConfirm }))
+  await waitFor(() => expect(refreshed()).toBe(true))
 })
 
 test('dropping a card on All models files it under no category at all', async () => {
@@ -847,6 +870,37 @@ test('a refused rename keeps the dialog open and says which refusal it was', asy
   const note = await screen.findByRole('alert')
   expect(note.textContent).toBe(strings.folders.slugTaken)
   expect((nameField() as HTMLInputElement).value).toBe('Scree')
+})
+
+test('a failed create, rename or delete is not said again when its dialog is opened afresh', async () => {
+  stubFetch({
+    folders: ok([TERRAIN]),
+    folderCreate: async () => ({ ok: false, status: 500 }),
+    folderPatch: async () => ({ ok: false, status: 500 }),
+    folderDelete: async () => ({ ok: false, status: 500 }),
+  })
+  renderTree()
+  const reopened = async (open: string, confirm: string, failed: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: open }))
+    if (open === strings.folders.newCategory) typeName('Fasteners')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }))
+    await within(screen.getByRole('dialog')).findByText(failed)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: open }))
+    await screen.findByRole('dialog')
+    return screen.queryByText(failed)
+  }
+
+  const close = async () => {
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: strings.folders.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  expect(await reopened(strings.folders.newCategory, strings.folders.createConfirm, strings.folders.createFailed)).toBeNull()
+  await close()
+  expect(await reopened(strings.folders.renameFor('Terrain'), strings.folders.renameConfirm, strings.folders.renameFailed)).toBeNull()
+  await close()
+  expect(await reopened(strings.folders.deleteFor('Terrain'), strings.folders.deleteConfirm, strings.folders.deleteFailed)).toBeNull()
 })
 
 /** A name of nothing but spaces is not a name, and the confirm cannot be pressed on one. */

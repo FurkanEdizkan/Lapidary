@@ -394,6 +394,11 @@ export const strings = {
     added: (n: number) => (n === 1 ? 'Added. The library is scanning it now.' : `Added ${n}. The library is scanning them now.`),
     inLibrary: 'In this library',
     nothingAdded: 'Nothing added yet.',
+    /** What the library holds could not be read: not the same as it holding nothing. */
+    sourcesFailed: 'Could not load what this library holds. Check that the server is running, then reopen Import.',
+    /** An add or a remove the server failed on without a sentence of its own, or that never reached it. */
+    addFailed: 'Could not add to this library. Check that the server is running, then try again.',
+    removeFailed: 'Could not remove that from this library. Check that the server is running, then try again.',
     remove: 'Remove',
     removeTitle: (path: string) => `Remove ${path} from this library?`,
     removed: (n: number) =>
@@ -714,6 +719,9 @@ export const strings = {
     showingSoFar: (count: number) => `${count.toLocaleString('en-US')} parts so far.`,
     loadMore: 'Load more',
     loadingMore: 'Loading…',
+    /** Under a grid that has pages but could not get the next one, or could not refresh them. */
+    moreFailed: 'Could not load more parts. Check that the api service is running, then try again.',
+    retry: 'Try again',
   },
   upload: {
     /** Shown while the drag is over the target, so the page says the drop will land. */
@@ -772,6 +780,10 @@ export const strings = {
      * that ended outside the target, and neither is an error worth a red banner.
      */
     empty: 'That drop contained no files.',
+    /** A second drop or pick while the first is still sending. */
+    busy: 'An upload is still running. Wait for it to finish, then add these again.',
+    /** A drop the browser would not let the page read: a folder it refused to walk, or a file it lost on the way. */
+    unreadable: 'Could not read what was dropped. Drop it again, or choose it with Upload instead.',
   },
   detail: {
     /**
@@ -1248,6 +1260,8 @@ export const strings = {
     /** Beside a saved filter whose category was deleted after it was saved. */
     folderGone: 'category deleted',
     failed: 'Could not load the saved filters. Check that the api service is running, then reload.',
+    removeFailed: 'Could not remove that saved filter. Check that the api service is running, then try again.',
+    moveFailed: 'Could not move that saved filter. Check that the api service is running, then try again.',
     refusedWithoutReason:
       'The filter was not saved, and the server gave no reason. Try again, and check the server logs if it keeps failing.',
   },
@@ -1610,6 +1624,11 @@ export const strings = {
      * the keystroke and simply does not run yet.
      */
     keepTyping: 'Keep typing — searches start at two characters.',
+    /** A format, material, tag or field filter that leaves nothing: the library is not empty, the filters are too narrow. */
+    noFilterMatchesTitle: 'Nothing matches these filters',
+    noFilterMatches: 'No part in this library has everything the filters ask for. Clear them to see the parts again.',
+    clearFilters: 'Clear the filters',
+    clearSearchAndFilters: 'Clear the search and filters',
   },
   images: {
     /**
@@ -1746,6 +1765,8 @@ export const strings = {
     orphaned: 'No longer fields in this library',
     unset: 'Not set',
     refusedWithoutReason: 'Could not save this field. Reload and try again.',
+    /** A write that did not reach the server, or that the server failed on. */
+    writeFailed: 'Could not save this change to the field. Check that the api service is running, then try again.',
     loadFailed: 'Could not load this library’s fields. Reload to try again.',
     /** A filter's value box, named for the field it filters. */
     filterValue: (label: string) => `${label} is`,
@@ -1778,6 +1799,8 @@ export const strings = {
     close: 'Close',
     loadFailed: 'Could not load this library’s densities. Reload to try again.',
     refusedWithoutReason: 'Could not save this density. Reload and try again.',
+    /** A write that did not reach the server, or that the server failed on. */
+    writeFailed: 'Could not save this density. Check that the api service is running, then try again.',
   },
   sources: {
     /** "Fetch details" (A2): fill the part from its model's page, downloading nothing. */

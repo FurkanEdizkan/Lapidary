@@ -120,6 +120,9 @@ function useMovePart(library: LibraryId, onMoved?: () => void) {
       // query under different keys, and `partCount` is what the delete dialog names.
       void queryClient.invalidateQueries({ queryKey: ['parts', library] })
       void queryClient.invalidateQueries({ queryKey: ['folders', library] })
+      // And the counts beside the grid and the totals, as after a bulk move.
+      void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+      void queryClient.invalidateQueries({ queryKey: ['storage', library] })
       onMoved?.()
     },
   })
@@ -264,6 +267,8 @@ export function FolderTree({
       // tree is what has to be re-read.
       void queryClient.invalidateQueries({ queryKey: ['folders', library] })
       void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+      void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+      void queryClient.invalidateQueries({ queryKey: ['storage', library] })
       if (result.kind === 'refused') {
         setDeleteOutcome(strings.folders.deleteGone)
       } else {
@@ -400,6 +405,8 @@ export function FolderTree({
             onCancel={() => {
               setCreating(false)
               setWriteRefusal(null)
+              // Or the failure stays on the mutation and greets the next open of this dialog.
+              add.reset()
             }}
           />
         )}
@@ -418,6 +425,7 @@ export function FolderTree({
             onCancel={() => {
               setRenaming(null)
               setWriteRefusal(null)
+              rename.reset()
             }}
           />
         )}
@@ -431,7 +439,10 @@ export function FolderTree({
             busy={remove.isPending}
             note={remove.isError ? strings.folders.deleteFailed : null}
             onConfirm={() => remove.mutate(pendingDelete)}
-            onCancel={() => setPendingDelete(null)}
+            onCancel={() => {
+              setPendingDelete(null)
+              remove.reset()
+            }}
           />
         )}
       </Presence>

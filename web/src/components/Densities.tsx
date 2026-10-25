@@ -131,12 +131,14 @@ function DensityRow({
   const save = useMutation({
     mutationFn: (kg: number) => setDensity(library, material, kg),
     onSuccess: settle,
+    onError: () => settle({ kind: 'refused', message: strings.densities.writeFailed }),
   })
   const remove = useMutation({
     mutationFn: () => removeDensity(library, material),
     onSuccess: (result) => {
       if (settle(result)) setTyped('')
     },
+    onError: () => settle({ kind: 'refused', message: strings.densities.writeFailed }),
   })
   const busy = save.isPending || remove.isPending
   return (

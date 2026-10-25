@@ -327,7 +327,11 @@ export function AppFrame({
     // Into the drawer, so the next Tab is in what just opened rather than behind the scrim.
     closeDrawer.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // A dialog opened from the drawer owns this Escape: it closes, and the drawer stays. The drawer is a modal
+      // itself while open, so the dialog that counts is any but the drawer.
+      const modal = event.target instanceof Element ? event.target.closest('[aria-modal="true"]') : null
+      if (modal !== null && modal.id !== 'drawer') return
       setDrawerOpen(false)
     }
     // Widened past `md` with the drawer open: there is no drawer there, and the tools it holds belong in the header.

@@ -731,6 +731,26 @@ test("a saved filter is renamed, moved, and marked when its category is gone", a
   );
 });
 
+test("a saved filter's move or remove that fails says so rather than going quiet", async () => {
+  const listed = [
+    { id: "01a0a1b2-0000-7000-8000-000000000001", name: "Stock STL", search: { format: "stl" }, folderGone: false },
+    { id: "01a0a1b2-0000-7000-8000-000000000002", name: "PETG brackets", search: { material: "PETG" }, folderGone: false },
+  ];
+  stubFetch({
+    parts: ok(page([])),
+    filters: async (_url, init) =>
+      init?.method !== undefined
+        ? { ok: false, status: 500 }
+        : { ok: true, status: 200, json: async () => listed },
+  });
+  renderIndex();
+
+  fireEvent.click(await screen.findByRole("button", { name: strings.savedFilters.moveDown("Stock STL") }));
+  expect(await screen.findByText(strings.savedFilters.moveFailed)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: strings.savedFilters.remove("PETG brackets") }));
+  expect(await screen.findByText(strings.savedFilters.removeFailed)).toBeDefined();
+});
+
 /**
  * A grid opened on a category deleted since a saved filter or a link named it says so, where an empty
  * grid would have said nothing is filed there yet, and offers the same filters without the category.
@@ -1187,6 +1207,36 @@ test("scrolling to the end asks the server for the page after the cursor", async
   expect(screen.getByText(strings.parts.showingAll(2))).toBeDefined();
 });
 
+test("a next page that fails keeps the pages already loaded and offers to try again", async () => {
+  // TanStack sets `isError` on a failed `fetchNextPage` as well, and the grid used to swap every
+  // card it held for the full-page "could not load" sentence.
+  const cursor = "01931b6e-0000-7000-8000-0000000a0002";
+  let failNext = true;
+  let call = 0;
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: async () => {
+      call += 1;
+      if (call === 1) return { ok: true, json: async () => ({ parts: [MOTOR_MOUNT], next: cursor }) };
+      if (failNext) return { ok: false, status: 500 };
+      return { ok: true, json: async () => page([HEX_NUT]) };
+    },
+  });
+
+  renderIndex();
+  await screen.findByRole("article", { name: MOTOR_MOUNT.name });
+  scrollToEnd();
+
+  expect(await screen.findByText(strings.parts.moreFailed)).toBeDefined();
+  expect(screen.getByRole("article", { name: MOTOR_MOUNT.name })).toBeDefined();
+  expect(screen.queryByText(strings.parts.failed)).toBeNull();
+
+  failNext = false;
+  fireEvent.click(screen.getByRole("button", { name: strings.parts.retry }));
+  await screen.findByRole("article", { name: HEX_NUT.name });
+  expect(screen.queryByText(strings.parts.moreFailed)).toBeNull();
+});
+
 test("does not count parts before the page has arrived, or when there are none", async () => {
   // A count rendered against a pending or empty page is a claim about a library nothing
   // has looked at yet. The empty state already says what is true there.
@@ -1465,6 +1515,48 @@ test("showing more lists the failures past the sample", async () => {
     `/api/libraries/${DEFAULT_LIBRARY_ID}/jobs/${BATCH_ID}/failed?after=${FAILED_SPACER.job}`,
   );
   expect(screen.queryByRole("button", { name: strings.failure.more(1) })).toBeNull();
+});
+
+test("the failures one batch fetched are not listed under the next batch", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([])),
+    batch: ok(
+      batchStatus({
+        total: 150,
+        pending: 0,
+        ingested: 30,
+        failedTotal: 2,
+        failed: [FAILED_SPACER],
+        finishedAt: "2026-09-05T09:14:02.114Z",
+      }),
+    ),
+    failures: ok({ failed: [FAILED_VEE_BLOCK], next: null }),
+  });
+  let watch: (batch: string) => void = () => {};
+  function Watching() {
+    const [batch, setBatch] = useState(BATCH_ID);
+    watch = setBatch;
+    return <Index library={DEFAULT_LIBRARY_ID} batch={batch} onSelectFolder={vi.fn()} />;
+  }
+  const rootRoute = createRootRoute({ component: Watching });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={newClient()}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const veeBlock = strings.failure.line(FAILED_VEE_BLOCK.path, FAILED_VEE_BLOCK.reason);
+  fireEvent.click(await screen.findByRole("button", { name: strings.failure.more(1) }));
+  await screen.findByText(veeBlock);
+
+  act(() => watch(SCAN_BATCH_ID));
+
+  expect(await screen.findByRole("button", { name: strings.failure.more(1) })).toBeDefined();
+  expect(screen.queryByText(veeBlock)).toBeNull();
 });
 
 test("stops polling once the batch reports it finished", async () => {
@@ -1880,6 +1972,26 @@ test("a scan started in one library is not polled under the next one", async () 
     `/api/libraries/${SECOND_LIBRARY_ROW.id}/jobs/${SCAN_BATCH_ID}`,
   );
   expect(screen.queryByText(strings.scan.walking)).toBeNull();
+});
+
+test("a second upload while one is running is refused with a sentence, not started", async () => {
+  vi.mocked(uploadFiles).mockReset();
+  vi.mocked(uploadFiles).mockReturnValue(new Promise(() => {}));
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  await waitFor(() => expect(document.querySelector("input[webkitdirectory]")).not.toBeNull());
+  const pick = (name: string) =>
+    fireEvent.change(document.querySelector("input[webkitdirectory]") as HTMLInputElement, {
+      target: { files: [new File(["solid vee\nendsolid vee\n"], name)] },
+    });
+
+  pick("vee-block-40x30-vb-4012.stl");
+  await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(1));
+  pick("parallel-bar-150x25x8-lp-6620-00.stl");
+
+  expect(await screen.findByText(strings.upload.busy)).toBeDefined();
+  expect(uploadFiles).toHaveBeenCalledTimes(1);
+  vi.mocked(uploadFiles).mockReset();
 });
 
 test("an upload's batch reads as an upload, not as a scan", async () => {
@@ -2407,6 +2519,40 @@ test("a finished batch refreshes the grid once, not on every page that lands aft
   await waitFor(() => expect(laterPages).toBeGreaterThan(0));
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(firstPages, "the first page is not fetched again because a later one landed").toBe(settledFirst);
+});
+
+test("a batch that finishes again after a retry refreshes the grid again", async () => {
+  // The once-per-batch guard (A40) kept the id of the first finish, so the same batch finishing
+  // again after Retry never refreshed the grid.
+  const cursor = "01931b6e-0000-7000-8000-0000000a0002";
+  stubFetch({
+    healthz: ok(HEALTHY),
+    // Held, so the status is only what the test writes into the cache.
+    batch: pending,
+    parts: async () => ({ ok: true, json: async () => ({ parts: [MOTOR_MOUNT], next: cursor }) }),
+  });
+  const client = newClient();
+  renderIndex({ batch: BATCH_ID, client });
+  await screen.findByRole("article", { name: MOTOR_MOUNT.name });
+  // Two pages held, so only a finish refreshes the grid, never a settle tick.
+  scrollToEnd();
+  await waitFor(() => expect(client.getQueryData<{ pages: unknown[] }>(["parts", DEFAULT_LIBRARY_ID, null, null, 50, null, null, null, null, null, null, null, "newest"])?.pages.length).toBe(2));
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const gridRefreshes = () =>
+    invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(["parts", DEFAULT_LIBRARY_ID])).length;
+  // Each status rendered before the next is written: the cache tells its observers on a later tick.
+  const write = (status: BatchStatus) =>
+    act(async () => {
+      client.setQueryData(["batch", DEFAULT_LIBRARY_ID, BATCH_ID], status);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  const finished = batchStatus({ pending: 0, ingested: 5, failedTotal: 1, finishedAt: "2026-09-03T23:29:40Z" });
+
+  await write(finished);
+  await waitFor(() => expect(gridRefreshes()).toBe(1));
+  await write(batchStatus({ pending: 0, running: 1, ingested: 5 }));
+  await write({ ...finished, ingested: 6, failedTotal: 0 });
+  await waitFor(() => expect(gridRefreshes()).toBe(2));
 });
 
 test("the progress line moves from the stream, which is what a hidden tab still gets", async () => {
@@ -3178,6 +3324,28 @@ test("a query that matches nothing says so, and does not claim the library is em
   expect(screen.queryByText(strings.emptyLibrary.body)).toBeNull();
 });
 
+test("filters that leave nothing say so, not that the library is empty, and clear in one press", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), facets: ok({ formats: [], materials: [], tags: [] }) });
+  const onApplyFilter = vi.fn();
+  renderIndex({ format: "obj", material: "PETG", onApplyFilter });
+
+  expect(await screen.findByText(strings.search.noFilterMatchesTitle)).toBeDefined();
+  expect(screen.queryByText(strings.emptyLibrary.title)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: strings.search.clearFilters }));
+  expect(onApplyFilter).toHaveBeenCalledWith({});
+});
+
+test("clearing a search that found nothing under filters clears the filters too", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), facets: ok({ formats: [], materials: [], tags: [] }) });
+  const onApplyFilter = vi.fn();
+  const onSearch = vi.fn();
+  renderIndex({ q: "bracket", tag: "fixtures", onApplyFilter, onSearch });
+
+  fireEvent.click(await screen.findByRole("button", { name: strings.search.clearSearchAndFilters }));
+  expect(onApplyFilter).toHaveBeenCalledWith({});
+  expect(onSearch).not.toHaveBeenCalled();
+});
+
 /**
  * The narrowed case, which is the one that matters: a query finding nothing *inside a
  * category* has to say it was narrowed, or the reasonable conclusion is that the part is
@@ -3317,6 +3485,24 @@ test("choosing a page size asks for it and remembers it", async () => {
  * The order is remembered per library like the page size, and rides to the route as `sort` —
  * omitted for newest, so every URL the grid sent before keeps its shape.
  */
+test("switching libraries reads the next library's own page size", async () => {
+  // The component is not remounted on a switch, so lazy state kept the first library's choice.
+  window.localStorage.clear();
+  setPageSize(DEFAULT_LIBRARY_ID, 250);
+  const fetchMock = stubFetch({ healthz: ok(HEALTHY), parts: ok(page([MOTOR_MOUNT])) });
+  const switchTo = renderSwitchableIndex(DEFAULT_LIBRARY_ID);
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/libraries/${DEFAULT_LIBRARY_ID}/parts?limit=250`),
+  );
+
+  switchTo(SECOND_LIBRARY_ROW.id);
+
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/libraries/${SECOND_LIBRARY_ROW.id}/parts?limit=50`),
+  );
+  expect(fetchMock).not.toHaveBeenCalledWith(`/api/libraries/${SECOND_LIBRARY_ROW.id}/parts?limit=250`);
+});
+
 test("choosing an order asks for it and remembers it", async () => {
   window.localStorage.clear();
   const fetchMock = stubFetch({ healthz: ok(HEALTHY), parts: ok(page([MOTOR_MOUNT])) });
@@ -3519,6 +3705,30 @@ test("a library name another library has keeps the dialog open with the reason",
     (screen.getByRole("textbox", { name: strings.libraries.nameLabel }) as HTMLInputElement)
       .value,
   ).toBe("Tabletop terrain");
+});
+
+test("a failed library create is not said again when the dialog is opened afresh", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT])),
+    libraries: ok(LIBRARIES),
+    libraryCreate: async () => ({ ok: false, status: 500 }),
+  });
+  renderIndex();
+  await openMenu(strings.toolbar.library);
+  fireEvent.click(await screen.findByRole("button", { name: strings.libraries.create }));
+  fireEvent.change(screen.getByRole("textbox", { name: strings.libraries.nameLabel }), {
+    target: { value: "Workshop jigs" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: strings.libraries.createConfirm }));
+  await screen.findByText(strings.libraries.createFailed);
+
+  fireEvent.click(screen.getByRole("button", { name: strings.folders.cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: strings.libraries.create }));
+
+  await screen.findByRole("dialog");
+  expect(screen.queryByText(strings.libraries.createFailed)).toBeNull();
 });
 
 /** A refusal that names itself, the shape `folders.rs` and `derive.rs` both answer with. */
@@ -3887,6 +4097,23 @@ test("a part in the URL opens once its card loads, and closing takes it out", as
   expect(onOpenPart).toHaveBeenCalledWith(null);
 });
 
+test("the stage marks a triangle count approximate and keys the mark, even with no other figure", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT])),
+    partDetail: ok({ ...detailFor(MOTOR_MOUNT), bboxMm: null, volumeMm3: null }),
+  });
+  renderIndex();
+  const link = await screen.findByRole("link", { name: MOTOR_MOUNT.name });
+  link.focus();
+  fireEvent.keyDown(link, { key: " " });
+
+  const dialog = await screen.findByRole("dialog", { name: MOTOR_MOUNT.name });
+  const label = await within(dialog).findByText(strings.detail.triangles);
+  expect(label.nextElementSibling?.textContent).toContain(strings.detail.approximate);
+  expect(within(dialog).getByText(strings.detail.approximateKey)).toBeDefined();
+});
+
 /**
  * Space on a card's name puts the part on the stage: a dialog named after it, the arrow keys
  * stepping to the next card, and Escape handing focus to the card now on screen — not to the one
@@ -4101,6 +4328,36 @@ test("exporting a selection plans the bundle, then posts the form the browser do
   expect(form?.action).toMatch(/^\/api\/libraries\/.+\/bundle$/);
   expect(form?.parts.split(",").sort()).toEqual([MOTOR_MOUNT.id, HEX_NUT.id].sort());
   submit.mockRestore();
+});
+
+test("what an export said goes once the selection changes", async () => {
+  const message = "These parts come to 4400000000 bytes as a bundle, and a bundle stops short of 4 GiB. Export them in several smaller bundles.";
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT, HEX_NUT])),
+    bundlePlan: async (): Promise<StubResponse> => ({ ok: false, status: 413, json: async () => ({ message }) }),
+  });
+  renderIndex();
+  fireEvent.click(await screen.findByRole("button", { name: strings.selection.toggle }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: strings.selection.selectPart(MOTOR_MOUNT.name) }));
+  fireEvent.click(screen.getByRole("button", { name: strings.selection.exportBundle }));
+  await screen.findByText(message);
+
+  fireEvent.click(screen.getByRole("checkbox", { name: strings.selection.selectPart(HEX_NUT.name) }));
+  await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+});
+
+test("Scan and Import bundle close the library menu, as its other entries do", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), scan: pending });
+  renderIndex();
+  const menu = await openMenu(strings.toolbar.library);
+  const hidePopover = vi.fn();
+  Object.assign(menu, { hidePopover });
+
+  fireEvent.click(within(menu).getByRole("button", { name: strings.scan.start }));
+  expect(hidePopover).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(menu).getByRole("button", { name: strings.toolbar.importBundle }));
+  expect(hidePopover).toHaveBeenCalledTimes(2);
 });
 
 /** A bundle the server will not make is refused on the grid, in its words, and nothing downloads. */

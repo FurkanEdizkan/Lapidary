@@ -57,7 +57,10 @@ export function LibraryMenu({
         <LibrarySwitcher library={library} onSelect={onSelectLibrary} />
         <button
           type="button"
-          onClick={onScan}
+          onClick={(event) => {
+            closeMenu(event.currentTarget)
+            onScan()
+          }}
           disabled={scanBusy}
           className="ease-mechanical rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-surface)] px-3 py-1.5 text-left text-sm duration-[var(--duration-fast)] hover:-translate-y-px disabled:opacity-50"
         >
@@ -67,7 +70,10 @@ export function LibraryMenu({
         <DensitiesMenuItem library={library} />
       <button
         type="button"
-        onClick={onImport}
+        onClick={(event) => {
+          closeMenu(event.currentTarget)
+          onImport()
+        }}
         disabled={importBusy}
         className="ease-mechanical rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-surface)] px-3 py-1.5 text-left text-sm duration-[var(--duration-fast)] hover:-translate-y-px disabled:opacity-50"
       >
@@ -299,6 +305,8 @@ function LibrarySwitcher({
             onCancel={() => {
               setCreating(false)
               setRefusal(null)
+              // Or the failure stays on the mutation and greets the next open of this dialog.
+              add.reset()
             }}
           />
         )}

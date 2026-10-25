@@ -125,6 +125,8 @@ export function Dialog({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Handled, so a listener under the dialog (the drawer's, the pane's) leaves it alone.
+        event.preventDefault()
         close.current()
         return
       }

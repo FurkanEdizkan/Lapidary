@@ -322,7 +322,12 @@ export function StageLook({
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-[var(--color-border)] pt-3">
               <dt className="text-[var(--color-muted)]">{strings.detail.triangles}</dt>
               <dd className="tabular">
-                {data.triangleCount === null ? strings.detail.unknown : strings.detail.trianglesValue(data.triangleCount)}
+                {data.triangleCount === null ? (
+                  strings.detail.unknown
+                ) : (
+                  // Read off the mesh, so marked always, as on a card.
+                  <Figure figure={{ value: data.triangleCount, approximate: true }} render={strings.detail.trianglesValue} />
+                )}
               </dd>
               <dt className="text-[var(--color-muted)]">{strings.detail.boundingBox}</dt>
               <dd className="tabular">
@@ -346,7 +351,8 @@ export function StageLook({
             The key, in words, whenever a figure here carries the mark: CLAUDE.md labels a mesh-derived
             measurement approximate, always, and a lone ≈ is a symbol a reader has to already know.
           */}
-          {data !== undefined && [data.bboxMm, data.volumeMm3].some((figure) => figure?.approximate === true) ? (
+          {data !== undefined &&
+          (data.triangleCount !== null || [data.bboxMm, data.volumeMm3].some((figure) => figure?.approximate === true)) ? (
             <p className="text-xs text-[var(--color-muted)]">
               <span aria-hidden="true" className="mr-1">
                 {strings.detail.approximate}

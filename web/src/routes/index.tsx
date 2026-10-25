@@ -446,6 +446,16 @@ export function Index({
   const [density, setDensityState] = useState<Density>(() => densityFor(library))
   const [layout, setLayoutState] = useState<Layout>(() => layoutFor(library))
   const [sort, setSortState] = useState<Sort>(() => sortFor(library))
+  // Read again when the library changes: switching does not remount this component, so the old
+  // library's choices stayed on screen and the next press wrote them under the new library's key.
+  const [prefsFor, setPrefsFor] = useState(library)
+  if (prefsFor !== library) {
+    setPrefsFor(library)
+    setPageSizeState(pageSizeFor(library))
+    setDensityState(densityFor(library))
+    setLayoutState(layoutFor(library))
+    setSortState(sortFor(library))
+  }
   // A search is in relevance order, so the choice sits out while one runs rather than splitting
   // the cache on a parameter the route ignores. It comes back when the search is cleared.
   const order: Sort = q === undefined ? sort : 'newest'
@@ -626,6 +636,12 @@ export function Index({
   // One request for the whole selection, planned first, so a refusal is said on the grid rather
   // than as a page of JSON the browser navigates to. Then a form post, which streams to disk.
   const [exportNote, setExportNote] = useState<string | null>(null)
+  // About the selection it was said for: a different one is a different export, not yet asked for.
+  const [noteFor, setNoteFor] = useState(selected)
+  if (noteFor !== selected) {
+    setNoteFor(selected)
+    setExportNote(null)
+  }
   const exportSelected = async () => {
     const ids = [...selected]
     try {
@@ -777,6 +793,12 @@ export function Index({
     onError: () => setLinkNote(strings.importLink.failed),
   })
   const startUpload = (picked: PickedFile[]) => {
+    // One at a time: the Upload button is busy while one runs, but a drop reaches here all the same, and a
+    // second transfer would race the first for the progress line and the batch it hands over.
+    if (upload.isPending) {
+      setUploadNote(strings.upload.busy)
+      return
+    }
     setUploadNote(picked.length === 0 ? strings.upload.empty : null)
     if (picked.length > 0) {
       upload.mutate(picked)
@@ -793,6 +815,8 @@ export function Index({
   const batchId = scan.data?.batchId ?? null
   const finishedFor = useRef<string | null>(null)
   useEffect(() => {
+    // A Retry opens a finished batch again, and its next finish is a new one to refresh for.
+    if (!batchFinished) finishedFor.current = null
     if (settled === 0) {
       return
     }
@@ -1013,7 +1037,12 @@ export function Index({
           the two things a person on a phone most needs to see, and the rail hides both behind a button.
         */}
         {intro}
-        <DropOverlay onFiles={startUpload} picker={picker} filePicker={filePicker} />
+        <DropOverlay
+          onFiles={startUpload}
+          onUnreadable={() => setUploadNote(strings.upload.unreadable)}
+          picker={picker}
+          filePicker={filePicker}
+        />
         {upload.isPending && uploading !== undefined ? (
           <p role="status" className="mb-4 text-sm text-[var(--color-muted)]">
             {progressLine(uploading)}
@@ -1072,6 +1101,8 @@ export function Index({
         </Presence>
         {activeBatch === undefined ? null : (
           <ScanProgress
+            // Its own state per batch: the failures one batch's "show more" fetched are not the next one's.
+            key={activeBatch}
             status={scan.data}
             isError={scan.isError}
             kind={kind}
@@ -1091,7 +1122,9 @@ export function Index({
             text={fieldGone ? strings.fieldGone : strings.fieldUnreadable}
             onWiden={() => onSelectField?.(null, null)}
           />
-        ) : parts.isError ? (
+        ) : parts.isError && parts.data === undefined ? (
+          // Only with nothing to show. TanStack sets `isError` on a failed next page or refetch too, and
+          // the pages already held stay on screen rather than being swapped for this sentence.
           <p className="max-w-prose text-[var(--color-muted)]">{strings.parts.failed}</p>
         ) : loaded.length === 0 ? (
           // An empty page and a page still in flight are different facts, so only a page
@@ -1103,10 +1136,13 @@ export function Index({
           ) : (
             <EmptyLibrary
               filtered={folderId !== undefined}
+              narrowed={format !== undefined || material !== undefined || tag !== undefined || field !== undefined}
               categoryName={selectedFolderName}
               query={q ?? null}
               onWiden={() => onSelectFolder?.(null)}
               onClearSearch={() => onSearch?.('')}
+              // Every filter and the query at once, keeping the category, which has an empty state of its own.
+              onClearFilters={() => onApplyFilter?.(filtersOf({ folderId }))}
               onUpload={() => picker.current?.click()}
               onImport={() => setAdding(true)}
             />
@@ -1207,10 +1243,23 @@ export function Index({
               }}
             />
             <MorePages
-              hasMore={parts.hasNextPage}
+              // Not while the last attempt failed: the sentinel would ask again the moment it settled, forever.
+              hasMore={parts.hasNextPage && !parts.isFetchNextPageError}
               fetching={parts.isFetchingNextPage}
               onMore={() => void parts.fetchNextPage()}
             />
+            {parts.isFetchNextPageError || parts.isRefetchError ? (
+              <p role="alert" className="mt-4 max-w-prose text-xs text-[var(--color-muted)]">
+                {strings.parts.moreFailed}{' '}
+                <button
+                  type="button"
+                  onClick={() => void (parts.isFetchNextPageError ? parts.fetchNextPage() : parts.refetch())}
+                  className="underline underline-offset-2"
+                >
+                  {strings.parts.retry}
+                </button>
+              </p>
+            ) : null}
           </>
         )}
       </div>
@@ -1234,20 +1283,26 @@ export function Index({
  */
 function EmptyLibrary({
   filtered,
+  narrowed,
   categoryName,
   query,
   onWiden,
   onClearSearch,
+  onClearFilters,
   onUpload,
   onImport,
 }: {
   filtered: boolean
+  /** A format, material, tag or field filter is on: an empty page says nothing about the library. */
+  narrowed: boolean
   categoryName: string | null
   /** The query that found nothing, or `null` when nobody searched. */
   query: string | null
   onWiden: () => void
   /** Drops the query and keeps the category, for the case the sidebar was not the reason. */
   onClearSearch: () => void
+  /** Drops the query and every filter but the category. */
+  onClearFilters: () => void
   /** Opens the folder picker: the first run's quiet second way in. */
   onUpload: () => void
   /** Opens the Import dialog: the first run's one standing control, the lead's first verb. */
@@ -1278,10 +1333,26 @@ function EmptyLibrary({
         */}
         <button
           type="button"
-          onClick={filtered ? onWiden : onClearSearch}
+          onClick={filtered ? onWiden : narrowed ? onClearFilters : onClearSearch}
           className={`${STANDING} mt-4 w-fit`}
         >
-          {filtered ? strings.search.widen : strings.search.clear}
+          {filtered
+            ? strings.search.widen
+            : narrowed
+              ? strings.search.clearSearchAndFilters
+              : strings.search.clear}
+        </button>
+      </div>
+    )
+  }
+  // Before the first run, for the reason the search case is: "this library is empty" is false here.
+  if (narrowed) {
+    return (
+      <div className="max-w-prose">
+        <h2 className={SCOPE}>{strings.search.noFilterMatchesTitle}</h2>
+        <p className={LEAD}>{strings.search.noFilterMatches}</p>
+        <button type="button" onClick={onClearFilters} className={`${STANDING} mt-4 w-fit`}>
+          {strings.search.clearFilters}
         </button>
       </div>
     )
@@ -1333,8 +1404,12 @@ function SavedFilters({
     },
     onError: () => setRefusal(strings.savedFilters.refusedWithoutReason),
   })
+  // A remove or a move that failed, said over the list it did not change.
+  const [listNote, setListNote] = useState<string | null>(null)
   const remove = useMutation({
     mutationFn: (filter: SavedFilterId) => removeSavedFilter(library, filter),
+    onSuccess: () => setListNote(null),
+    onError: () => setListNote(strings.savedFilters.removeFailed),
     onSettled: refresh,
   })
   const [renaming, setRenaming] = useState<SavedFilterId | null>(null)
@@ -1357,6 +1432,8 @@ function SavedFilters({
   const move = useMutation({
     mutationFn: ({ filter, direction }: { filter: SavedFilterId; direction: MoveDirection }) =>
       moveSavedFilter(library, filter, direction),
+    onSuccess: () => setListNote(null),
+    onError: () => setListNote(strings.savedFilters.moveFailed),
     onSettled: refresh,
   })
   const filtering = Object.keys(current).length > 0
@@ -1372,6 +1449,11 @@ function SavedFilters({
           {strings.savedFilters.failed}
         </p>
       ) : null}
+      {listNote === null ? null : (
+        <p role="alert" className="mb-2 text-xs text-[var(--color-muted)]">
+          {listNote}
+        </p>
+      )}
       {saved.length === 0 ? null : (
         <ul role="list" className="space-y-0.5">
           {saved.map((filter, index) =>

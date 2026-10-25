@@ -81,6 +81,10 @@ function FieldsDialog({ library, onClose }: { library: LibraryId; onClose: () =>
     }
     setNote(null)
     void queryClient.invalidateQueries({ queryKey: ['fields', library] })
+    // A field no longer offered as a filter is refused by the grid that filters by it, and its counts
+    // leave the facets, so both read again rather than staying on the answer from before.
+    void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+    void queryClient.invalidateQueries({ queryKey: ['facets', library] })
     return true
   }
   const none = fields.data !== undefined && fields.data.length === 0
@@ -131,14 +135,17 @@ function FieldRow({
     mutationFn: () =>
       updateField(library, field.key, { label, ...(choice ? { options: lines(options) } : {}) }),
     onSuccess: settle,
+    onError: () => settle({ kind: 'refused', message: strings.fields.writeFailed }),
   })
   const offer = useMutation({
     mutationFn: (indexed: boolean) => updateField(library, field.key, { indexed }),
     onSuccess: settle,
+    onError: () => settle({ kind: 'refused', message: strings.fields.writeFailed }),
   })
   const remove = useMutation({
     mutationFn: () => removeField(library, field.key),
     onSuccess: settle,
+    onError: () => settle({ kind: 'refused', message: strings.fields.writeFailed }),
   })
   const busy = save.isPending || offer.isPending || remove.isPending
   return (
@@ -224,6 +231,7 @@ function NewField({
       setOptions('')
       setIndexed(false)
     },
+    onError: () => settle({ kind: 'refused', message: strings.fields.writeFailed }),
   })
   const incomplete = label.trim().length === 0 || key.length === 0
   return (

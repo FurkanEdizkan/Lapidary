@@ -114,10 +114,13 @@ function progressText(status: BatchStatus, kind: BatchKind): string {
  */
 export function DropOverlay({
   onFiles,
+  onUnreadable,
   picker,
   filePicker,
 }: {
   onFiles: (picked: PickedFile[]) => void
+  /** A drop the browser would not let the page read. */
+  onUnreadable?: () => void
   /** The hidden folder input, opened by the Upload menu's A folder…. */
   picker: RefObject<HTMLInputElement | null>
   /** The hidden files input (A10), opened by its Files…: a single model or an archive of them. */
@@ -126,8 +129,10 @@ export function DropOverlay({
   const [depth, setDepth] = useState(0)
   // The latest handler without re-subscribing four window listeners on every render.
   const handler = useRef(onFiles)
+  const unreadable = useRef(onUnreadable)
   useEffect(() => {
     handler.current = onFiles
+    unreadable.current = onUnreadable
   })
 
   useEffect(() => {
@@ -147,7 +152,10 @@ export function DropOverlay({
       if (!carriesFiles(event) || event.dataTransfer === null) return
       event.preventDefault()
       setDepth(0)
-      void filesFromDrop(event.dataTransfer.items).then((picked) => handler.current(picked))
+      void filesFromDrop(event.dataTransfer.items).then(
+        (picked) => handler.current(picked),
+        () => unreadable.current?.(),
+      )
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over)
