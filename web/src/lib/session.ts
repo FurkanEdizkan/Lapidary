@@ -86,9 +86,10 @@ export async function signIn(request: SignIn): Promise<SessionUser> {
   return (await response.json()) as SessionUser
 }
 
-/** `DELETE /api/session`. */
+/** `DELETE /api/session`. Throws when the server did not end it, so nothing forgets a session that is still open. */
 export async function signOut(): Promise<void> {
-  await fetch('/api/session', { method: 'DELETE' })
+  const response = await fetch('/api/session', { method: 'DELETE' })
+  if (!response.ok) throw new Error(`sign-out returned ${response.status}`)
 }
 
 /**

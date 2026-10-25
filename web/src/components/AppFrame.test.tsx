@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { useRef } from 'react'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { AppFrame } from './AppFrame'
 import { DropOverlay, UploadButton } from './Upload'
 import { strings } from '../lib/strings'
@@ -10,6 +10,8 @@ vi.mock('../lib/upload', () => ({
   filesFromDrop: vi.fn(async () => [{ file: new File(['solid'], 'spur-gear-m1-z20-lp-2020-01.stl'), path: 'gears/spur-gear-m1-z20-lp-2020-01.stl' }]),
   filesFromInput: vi.fn(() => []),
 }))
+
+afterEach(() => vi.unstubAllGlobals())
 
 /** Under a router, because the places are links. */
 function renderInRouter(ui: () => React.ReactNode, at = '/') {
@@ -257,4 +259,19 @@ test('the Lapidary mark is a link to the grid', async () => {
   ), '/dashboard')
   const home = await screen.findByRole('link', { name: strings.appName })
   expect(home.getAttribute('href')).toBe('/')
+})
+
+/** A43: signing out forgot the session and left before the server had ended it. */
+test('a sign-out the server refuses says so and leaves nobody signed half out', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 502 })))
+  renderInRouter(() => (
+    <AppFrame current="parts">
+      <p>{strings.parts.loading}</p>
+    </AppFrame>
+  ))
+  await screen.findByRole('button', { name: strings.user.menu })
+  const menu = document.getElementById('user-menu') as HTMLElement
+  fireEvent.click(within(menu).getByText(strings.user.signOut))
+  expect(await within(menu).findByText(strings.user.signOutFailed)).toBeTruthy()
+  expect(fetch).toHaveBeenCalledWith('/api/session', { method: 'DELETE' })
 })

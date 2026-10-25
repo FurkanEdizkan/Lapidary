@@ -64,3 +64,10 @@ test('the sign-in page is told where the session ended, and goes back there only
   }
 })
 
+/** A43: signing out forgot the session before the server had ended it. */
+test('a sign-out the server did not confirm throws', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 502 })))
+  await expect(session.signOut()).rejects.toThrow()
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+  await expect(session.signOut()).resolves.toBeUndefined()
+})

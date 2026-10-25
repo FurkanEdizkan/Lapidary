@@ -184,6 +184,7 @@ function UserMenu({ current }: { current?: Place }) {
   // The admin's accounts page (A4), for an admin only.
   const admin = currentUser()?.isAdmin ?? false
   const marked = markedFor(current) === ACCOUNT
+  const [signOutFailed, setSignOutFailed] = useState(false)
   return (
     // The account button is the place for its own pages: on Profile, Settings or People the marker sits under it.
     <div className="relative flex h-full items-center px-1">
@@ -215,17 +216,31 @@ function UserMenu({ current }: { current?: Place }) {
           {strings.user.people}
         </Link>
       )}
-      {/* A full load to the sign-in page, so nothing cached for this person outlives the session (A1). */}
+      {/*
+        A full load to the sign-in page, so nothing cached for this person outlives the session (A1). Only once the
+        server has ended it: a session forgotten here but still open there would look signed out and not be.
+      */}
       <button
         type="button"
         onClick={() => {
-          forgetSession()
-          void signOut().finally(() => window.location.assign(LOGIN_PATH))
+          setSignOutFailed(false)
+          signOut().then(
+            () => {
+              forgetSession()
+              window.location.assign(LOGIN_PATH)
+            },
+            () => setSignOutFailed(true),
+          )
         }}
         className={MENU_ITEM}
       >
         {strings.user.signOut}
       </button>
+      {signOutFailed ? (
+        <p role="alert" className="text-xs text-[var(--color-text)]">
+          {strings.user.signOutFailed}
+        </p>
+      ) : null}
     </Menu>
     {marked ? <Marker travels={false} /> : null}
     </div>

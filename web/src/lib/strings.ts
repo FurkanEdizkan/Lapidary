@@ -211,6 +211,7 @@ export const strings = {
     menu: 'Account',
     profile: 'Profile',
     signOut: 'Sign out',
+    signOutFailed: 'You are still signed in: the server did not answer. Check that it is running, then try again.',
     people: 'People',
   },
   /** Sharing a model (A4): with everybody on the install, or with chosen people; to look and download. */
