@@ -246,6 +246,21 @@ async function fieldWritten(
   throw new Error(`write returned ${response.status}`)
 }
 
+/**
+ * `PUT /api/parts/{id}/part-number` — the number a person gives a part, or `null` to clear it. The owner's
+ * only; refused in the server's sentence when it is too long or the part is gone.
+ */
+export async function setPartNumber(part: PartId, partNumber: string | null): Promise<FieldWritten> {
+  return fieldWritten(
+    await fetch(`/api/parts/${encodeURIComponent(part)}/part-number`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ partNumber }),
+    }),
+    strings.detail.partNumberRefused,
+  )
+}
+
 /** `POST /api/libraries/{id}/fields` — define a field. */
 export async function createField(library: LibraryId, field: NewCustomField): Promise<FieldWritten> {
   return fieldWritten(

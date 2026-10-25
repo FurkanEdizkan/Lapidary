@@ -567,3 +567,41 @@ test('adding a picture refreshes the grid as well as the gallery', async () => {
   )
   vi.unstubAllGlobals()
 })
+
+/** A43, for the owner: the part number is typed on the part's page, by its owner, and nowhere else. */
+test('the owner sets the part number with a PUT; anybody else only reads it', async () => {
+  const puts: [string, unknown][] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push([url, JSON.parse(String(init.body))])
+        return { ok: true, status: 204, json: async () => null }
+      }
+      return { ok: true, status: 200, json: async () => [] }
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={BRACKET} recordable />
+    </QueryClientProvider>,
+  )
+  const field = (await screen.findByLabelText(strings.detail.partNumber)) as HTMLInputElement
+  expect(field.value).toBe('')
+  fireEvent.change(field, { target: { value: ' LP-9004-00 ' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() => expect(puts).toEqual([[`/api/parts/${BRACKET.id}/part-number`, { partNumber: 'LP-9004-00' }]]))
+  expect(field.value).toBe('LP-9004-00')
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false, partNumber: 'LP-9004-00' }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('LP-9004-00')).toBeTruthy()
+  expect(screen.queryByLabelText(strings.detail.partNumber)).toBeNull()
+  cleanup()
+  vi.unstubAllGlobals()
+})

@@ -790,6 +790,11 @@ export const strings = {
      */
     add: 'Add',
     cancel: 'Cancel',
+    /** The number a person gives a part (owner, A43): typed by its owner, never read off a file. */
+    partNumber: 'Part number',
+    partNumberNone: 'None yet',
+    partNumberRefused: 'The part number was not saved. Check it and try again.',
+    partNumberFailed: 'The part number was not saved. Check that the server is running, then try again.',
     /** A pack (A13): an archive kept as one item, never unpacked. */
     pack: {
       title: 'Inside this pack',
