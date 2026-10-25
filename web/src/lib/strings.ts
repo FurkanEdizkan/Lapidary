@@ -1990,6 +1990,7 @@ export const strings = {
     none: 'No model in this library is tagged yet. Open a model and add a tag to it — a project, a use, a shelf — and it will be here.',
     /** The empty index's way on: the grid, where a model is opened and tagged. */
     openModels: 'Open a model',
+    loading: 'Loading the tags…',
     failed: 'Could not load this library’s tags. Check that the api service is running, then reload.',
     /** The link out of the grid’s filter panel, into the whole library’s tags. */
     all: 'All tags…',
