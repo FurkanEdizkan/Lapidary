@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { strings } from '../lib/strings'
 import { Icon } from './Icon'
@@ -48,6 +48,9 @@ function useSearchShortcut(field: RefObject<HTMLInputElement | null>) {
  */
 export function JumpSearch() {
   const navigate = useNavigate()
+  // The library this page is of, read from its URL the way the places carry it, so the results open in it
+  // and not in the default library.
+  const { library } = useSearch({ strict: false }) as { library?: string }
   const [typed, setTyped] = useState('')
   const field = useRef<HTMLInputElement>(null)
   useSearchShortcut(field)
@@ -58,7 +61,10 @@ export function JumpSearch() {
       onSubmit={(event) => {
         event.preventDefault()
         const query = typed.trim()
-        void navigate({ to: '/', search: query.length < 2 ? {} : { q: query } })
+        void navigate({
+          to: '/',
+          search: { ...(library === undefined ? {} : { library }), ...(query.length < 2 ? {} : { q: query }) },
+        })
       }}
     >
       <span className="pointer-events-none absolute left-[10px] text-[var(--color-muted)]">
