@@ -1387,8 +1387,12 @@ function SavedFilters({
     },
     onError: () => setRefusal(strings.savedFilters.refusedWithoutReason),
   })
+  // A remove or a move that failed, said over the list it did not change.
+  const [listNote, setListNote] = useState<string | null>(null)
   const remove = useMutation({
     mutationFn: (filter: SavedFilterId) => removeSavedFilter(library, filter),
+    onSuccess: () => setListNote(null),
+    onError: () => setListNote(strings.savedFilters.removeFailed),
     onSettled: refresh,
   })
   const [renaming, setRenaming] = useState<SavedFilterId | null>(null)
@@ -1411,6 +1415,8 @@ function SavedFilters({
   const move = useMutation({
     mutationFn: ({ filter, direction }: { filter: SavedFilterId; direction: MoveDirection }) =>
       moveSavedFilter(library, filter, direction),
+    onSuccess: () => setListNote(null),
+    onError: () => setListNote(strings.savedFilters.moveFailed),
     onSettled: refresh,
   })
   const filtering = Object.keys(current).length > 0
@@ -1426,6 +1432,11 @@ function SavedFilters({
           {strings.savedFilters.failed}
         </p>
       ) : null}
+      {listNote === null ? null : (
+        <p role="alert" className="mb-2 text-xs text-[var(--color-muted)]">
+          {listNote}
+        </p>
+      )}
       {saved.length === 0 ? null : (
         <ul role="list" className="space-y-0.5">
           {saved.map((filter, index) =>

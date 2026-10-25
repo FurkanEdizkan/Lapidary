@@ -731,6 +731,26 @@ test("a saved filter is renamed, moved, and marked when its category is gone", a
   );
 });
 
+test("a saved filter's move or remove that fails says so rather than going quiet", async () => {
+  const listed = [
+    { id: "01a0a1b2-0000-7000-8000-000000000001", name: "Stock STL", search: { format: "stl" }, folderGone: false },
+    { id: "01a0a1b2-0000-7000-8000-000000000002", name: "PETG brackets", search: { material: "PETG" }, folderGone: false },
+  ];
+  stubFetch({
+    parts: ok(page([])),
+    filters: async (_url, init) =>
+      init?.method !== undefined
+        ? { ok: false, status: 500 }
+        : { ok: true, status: 200, json: async () => listed },
+  });
+  renderIndex();
+
+  fireEvent.click(await screen.findByRole("button", { name: strings.savedFilters.moveDown("Stock STL") }));
+  expect(await screen.findByText(strings.savedFilters.moveFailed)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: strings.savedFilters.remove("PETG brackets") }));
+  expect(await screen.findByText(strings.savedFilters.removeFailed)).toBeDefined();
+});
+
 /**
  * A grid opened on a category deleted since a saved filter or a link named it says so, where an empty
  * grid would have said nothing is filed there yet, and offers the same filters without the category.

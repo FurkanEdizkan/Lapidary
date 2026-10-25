@@ -1256,6 +1256,8 @@ export const strings = {
     /** Beside a saved filter whose category was deleted after it was saved. */
     folderGone: 'category deleted',
     failed: 'Could not load the saved filters. Check that the api service is running, then reload.',
+    removeFailed: 'Could not remove that saved filter. Check that the api service is running, then try again.',
+    moveFailed: 'Could not move that saved filter. Check that the api service is running, then try again.',
     refusedWithoutReason:
       'The filter was not saved, and the server gave no reason. Try again, and check the server logs if it keeps failing.',
   },
