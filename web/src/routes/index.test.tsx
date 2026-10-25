@@ -4347,6 +4347,19 @@ test("what an export said goes once the selection changes", async () => {
   await waitFor(() => expect(screen.queryByText(message)).toBeNull());
 });
 
+test("Scan and Import bundle close the library menu, as its other entries do", async () => {
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), scan: pending });
+  renderIndex();
+  const menu = await openMenu(strings.toolbar.library);
+  const hidePopover = vi.fn();
+  Object.assign(menu, { hidePopover });
+
+  fireEvent.click(within(menu).getByRole("button", { name: strings.scan.start }));
+  expect(hidePopover).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(menu).getByRole("button", { name: strings.toolbar.importBundle }));
+  expect(hidePopover).toHaveBeenCalledTimes(2);
+});
+
 /** A bundle the server will not make is refused on the grid, in its words, and nothing downloads. */
 test("a bundle the server refuses says why and downloads nothing", async () => {
   const message =
