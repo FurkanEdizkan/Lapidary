@@ -1974,6 +1974,26 @@ test("a scan started in one library is not polled under the next one", async () 
   expect(screen.queryByText(strings.scan.walking)).toBeNull();
 });
 
+test("a second upload while one is running is refused with a sentence, not started", async () => {
+  vi.mocked(uploadFiles).mockReset();
+  vi.mocked(uploadFiles).mockReturnValue(new Promise(() => {}));
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  await waitFor(() => expect(document.querySelector("input[webkitdirectory]")).not.toBeNull());
+  const pick = (name: string) =>
+    fireEvent.change(document.querySelector("input[webkitdirectory]") as HTMLInputElement, {
+      target: { files: [new File(["solid vee\nendsolid vee\n"], name)] },
+    });
+
+  pick("vee-block-40x30-vb-4012.stl");
+  await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(1));
+  pick("parallel-bar-150x25x8-lp-6620-00.stl");
+
+  expect(await screen.findByText(strings.upload.busy)).toBeDefined();
+  expect(uploadFiles).toHaveBeenCalledTimes(1);
+  vi.mocked(uploadFiles).mockReset();
+});
+
 test("an upload's batch reads as an upload, not as a scan", async () => {
   // An upload's batch has no walk job, so the scan copy said "Reading the folder…" for as
   // long as the files were adding, then "Scan complete" over files nobody scanned.

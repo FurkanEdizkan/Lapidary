@@ -787,6 +787,12 @@ export function Index({
     onError: () => setLinkNote(strings.importLink.failed),
   })
   const startUpload = (picked: PickedFile[]) => {
+    // One at a time: the Upload button is busy while one runs, but a drop reaches here all the same, and a
+    // second transfer would race the first for the progress line and the batch it hands over.
+    if (upload.isPending) {
+      setUploadNote(strings.upload.busy)
+      return
+    }
     setUploadNote(picked.length === 0 ? strings.upload.empty : null)
     if (picked.length > 0) {
       upload.mutate(picked)
