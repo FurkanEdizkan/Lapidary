@@ -312,7 +312,9 @@ export function AppFrame({
     // Into the drawer, so the next Tab is in what just opened rather than behind the scrim.
     closeDrawer.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // A dialog opened from the drawer owns this Escape: it closes, and the drawer stays.
+      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]') !== null) return
       setDrawerOpen(false)
       drawerButton.current?.focus()
     }
