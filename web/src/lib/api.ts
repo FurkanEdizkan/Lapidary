@@ -1480,10 +1480,15 @@ export function batchEventsUrl(library: LibraryId, batch: BatchId): string {
   return `/api/libraries/${encodeURIComponent(library)}/jobs/${encodeURIComponent(batch)}/events`
 }
 
-/** A refusal the server sent with a sentence for a person (A2's routes). */
-async function sentence(response: Response, fallback: string): Promise<Error> {
+/**
+ * A refusal the server sent with a sentence for a person (A2's routes). Without one — a proxy's 502, a
+ * crash — the person gets a sentence of ours, and `what` (which route, which status) goes to the console.
+ */
+async function sentence(response: Response, what: string): Promise<Error> {
   const body = (await response.json().catch(() => null)) as { message?: string } | null
-  return new Error(body?.message ?? fallback)
+  if (body?.message) return new Error(body.message)
+  console.error(what)
+  return new Error(strings.health.noAnswer)
 }
 
 /** `GET /api/storage/browse?path=` — one folder of the models folder (A2). */

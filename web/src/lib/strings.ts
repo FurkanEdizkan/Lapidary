@@ -633,6 +633,8 @@ export const strings = {
     checking: 'Checking the server…',
     ok: (major: number) => `Connected — PostgreSQL ${major}`,
     failed: 'Could not reach the server. Check that the api and db services are running.',
+    /** A route failed without a sentence of its own (a proxy's 502, a crash). */
+    noAnswer: 'Lapidary could not answer. Check that the server is running, then try again.',
   },
   parts: {
     loading: 'Loading parts…',
