@@ -3957,6 +3957,23 @@ test("a part in the URL opens once its card loads, and closing takes it out", as
   expect(onOpenPart).toHaveBeenCalledWith(null);
 });
 
+test("the stage marks a triangle count approximate and keys the mark, even with no other figure", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT])),
+    partDetail: ok({ ...detailFor(MOTOR_MOUNT), bboxMm: null, volumeMm3: null }),
+  });
+  renderIndex();
+  const link = await screen.findByRole("link", { name: MOTOR_MOUNT.name });
+  link.focus();
+  fireEvent.keyDown(link, { key: " " });
+
+  const dialog = await screen.findByRole("dialog", { name: MOTOR_MOUNT.name });
+  const label = await within(dialog).findByText(strings.detail.triangles);
+  expect(label.nextElementSibling?.textContent).toContain(strings.detail.approximate);
+  expect(within(dialog).getByText(strings.detail.approximateKey)).toBeDefined();
+});
+
 /**
  * Space on a card's name puts the part on the stage: a dialog named after it, the arrow keys
  * stepping to the next card, and Escape handing focus to the card now on screen — not to the one
