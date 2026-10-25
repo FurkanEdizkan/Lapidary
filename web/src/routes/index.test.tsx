@@ -2439,6 +2439,40 @@ test("a finished batch refreshes the grid once, not on every page that lands aft
   expect(firstPages, "the first page is not fetched again because a later one landed").toBe(settledFirst);
 });
 
+test("a batch that finishes again after a retry refreshes the grid again", async () => {
+  // The once-per-batch guard (A40) kept the id of the first finish, so the same batch finishing
+  // again after Retry never refreshed the grid.
+  const cursor = "01931b6e-0000-7000-8000-0000000a0002";
+  stubFetch({
+    healthz: ok(HEALTHY),
+    // Held, so the status is only what the test writes into the cache.
+    batch: pending,
+    parts: async () => ({ ok: true, json: async () => ({ parts: [MOTOR_MOUNT], next: cursor }) }),
+  });
+  const client = newClient();
+  renderIndex({ batch: BATCH_ID, client });
+  await screen.findByRole("article", { name: MOTOR_MOUNT.name });
+  // Two pages held, so only a finish refreshes the grid, never a settle tick.
+  scrollToEnd();
+  await waitFor(() => expect(client.getQueryData<{ pages: unknown[] }>(["parts", DEFAULT_LIBRARY_ID, null, null, 50, null, null, null, null, null, null, null, "newest"])?.pages.length).toBe(2));
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const gridRefreshes = () =>
+    invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(["parts", DEFAULT_LIBRARY_ID])).length;
+  // Each status rendered before the next is written: the cache tells its observers on a later tick.
+  const write = (status: BatchStatus) =>
+    act(async () => {
+      client.setQueryData(["batch", DEFAULT_LIBRARY_ID, BATCH_ID], status);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  const finished = batchStatus({ pending: 0, ingested: 5, failedTotal: 1, finishedAt: "2026-09-03T23:29:40Z" });
+
+  await write(finished);
+  await waitFor(() => expect(gridRefreshes()).toBe(1));
+  await write(batchStatus({ pending: 0, running: 1, ingested: 5 }));
+  await write({ ...finished, ingested: 6, failedTotal: 0 });
+  await waitFor(() => expect(gridRefreshes()).toBe(2));
+});
+
 test("the progress line moves from the stream, which is what a hidden tab still gets", async () => {
   // The freeze slice 5's handoff recorded: react-query does not poll a hidden document,
   // so a user who dropped a thousand files and switched tabs came back to a line stopped

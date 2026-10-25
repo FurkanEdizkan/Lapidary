@@ -803,6 +803,8 @@ export function Index({
   const batchId = scan.data?.batchId ?? null
   const finishedFor = useRef<string | null>(null)
   useEffect(() => {
+    // A Retry opens a finished batch again, and its next finish is a new one to refresh for.
+    if (!batchFinished) finishedFor.current = null
     if (settled === 0) {
       return
     }
