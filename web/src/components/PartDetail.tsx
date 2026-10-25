@@ -865,11 +865,12 @@ export function Preview({
     return (
       <Suspense fallback={<div className={LAMP}>{poster}</div>}>
         {/*
-          Keyed by part: the quick look and the part page both hand the same Preview a different
-          part without unmounting it, and a view kept across parts keeps the last part's framing.
+          Keyed by part and revision: the quick look and the part page both hand the same Preview a different
+          part without unmounting it, and a view kept across parts keeps the last part's framing. A new revision
+          is a new file, and must not inherit the last one's failure.
         */}
         <Viewer
-          key={part.id}
+          key={`${part.id}:${part.revision}`}
           part={part}
           poster={poster}
           stage
