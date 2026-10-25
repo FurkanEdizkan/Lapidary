@@ -1497,6 +1497,48 @@ test("showing more lists the failures past the sample", async () => {
   expect(screen.queryByRole("button", { name: strings.failure.more(1) })).toBeNull();
 });
 
+test("the failures one batch fetched are not listed under the next batch", async () => {
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([])),
+    batch: ok(
+      batchStatus({
+        total: 150,
+        pending: 0,
+        ingested: 30,
+        failedTotal: 2,
+        failed: [FAILED_SPACER],
+        finishedAt: "2026-09-05T09:14:02.114Z",
+      }),
+    ),
+    failures: ok({ failed: [FAILED_VEE_BLOCK], next: null }),
+  });
+  let watch: (batch: string) => void = () => {};
+  function Watching() {
+    const [batch, setBatch] = useState(BATCH_ID);
+    watch = setBatch;
+    return <Index library={DEFAULT_LIBRARY_ID} batch={batch} onSelectFolder={vi.fn()} />;
+  }
+  const rootRoute = createRootRoute({ component: Watching });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={newClient()}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  const veeBlock = strings.failure.line(FAILED_VEE_BLOCK.path, FAILED_VEE_BLOCK.reason);
+  fireEvent.click(await screen.findByRole("button", { name: strings.failure.more(1) }));
+  await screen.findByText(veeBlock);
+
+  act(() => watch(SCAN_BATCH_ID));
+
+  expect(await screen.findByRole("button", { name: strings.failure.more(1) })).toBeDefined();
+  expect(screen.queryByText(veeBlock)).toBeNull();
+});
+
 test("stops polling once the batch reports it finished", async () => {
   // Mutation guard for spec §11's last risk. With `refetchInterval` left as a constant
   // instead of returning false on `finishedAt`, the count keeps climbing after the batch

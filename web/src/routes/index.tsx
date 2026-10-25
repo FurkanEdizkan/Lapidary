@@ -1084,6 +1084,8 @@ export function Index({
         </Presence>
         {activeBatch === undefined ? null : (
           <ScanProgress
+            // Its own state per batch: the failures one batch's "show more" fetched are not the next one's.
+            key={activeBatch}
             status={scan.data}
             isError={scan.isError}
             kind={kind}
