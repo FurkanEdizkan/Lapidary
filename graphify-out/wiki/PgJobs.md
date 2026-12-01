@@ -1,59 +1,76 @@
 # PgJobs
 
-> God node · 64 connections · `crates/lapidary-db/src/jobs.rs`
+> God node · 96 connections · `crates/lapidary-db/src/jobs.rs`
 
-**Community:** [[Job Queue and Cancellation]]
+**Community:** [Job Queue Tests](Job_Queue_Tests.md)
 
 ## Connections by Relation
 
-### calls
-- [[accept()]] `INFERRED`
-- [[batch_status()]] `INFERRED`
-- [[.migrate_storage()]] `INFERRED`
-- [[batch_events()]] `INFERRED`
-- [[migrate()]] `INFERRED`
-- [[scan()]] `INFERRED`
-- [[.scan_directory()]] `INFERRED`
-- [[seeded_finished_batch()]] `INFERRED`
-- [[a_worker_dying_mid_scan_loses_only_what_it_held()]] `INFERRED`
-- [[drain()]] `INFERRED`
-- [[a_running_batch_reports_its_counts()]] `INFERRED`
-- [[a_batch_belonging_to_another_library_is_not_found()]] `INFERRED`
-- [[a_batch_that_queued_nothing_has_no_status_resource()]] `INFERRED`
-- [[the_worker_role_does_not_serve_batch_status()]] `INFERRED`
-- [[seed_examples()]] `INFERRED`
-- [[releasing_a_workers_leases_moves_every_kind_it_holds_migrate_storage_included()]] `INFERRED`
-- [[a_job_past_its_attempt_cap_is_abandoned_without_running_the_handler()]] `INFERRED`
-- [[polling_discovers_work_enqueued_while_the_worker_sleeps()]] `INFERRED`
-- [[shutting_down_hands_back_what_the_worker_still_holds()]] `INFERRED`
-- [[a_batch_id_from_another_library_does_not_resolve()]] `INFERRED`
-
 ### contains
-- [[jobs.rs]] `EXTRACTED`
+- lapidary-db/src/jobs.rs `EXTRACTED`
 
 ### imports_from
-- [[jobs.rs]] `EXTRACTED`
+- lapidary-db/src/lib.rs `EXTRACTED`
+- tests/dashboard.rs `EXTRACTED`
+- lapidary-db/tests/jobs.rs `EXTRACTED`
+- lapidary-ingest/src/scan.rs `EXTRACTED`
+- lapidary-api/src/jobs.rs `EXTRACTED`
+- lapidary-api/src/derive.rs `EXTRACTED`
+- migrations.rs `EXTRACTED`
+- resumption.rs `EXTRACTED`
+- lapidary-api/tests/jobs.rs `EXTRACTED`
+- tests/worker.rs `EXTRACTED`
+- import.rs `EXTRACTED`
+- src/blob.rs `EXTRACTED`
+- lapidary-ingest/src/derive.rs `EXTRACTED`
+- src/worker.rs `EXTRACTED`
+- src/seed.rs `EXTRACTED`
 
 ### method
-- [[.batch_status()]] `EXTRACTED`
-- [[.enqueue()]] `EXTRACTED`
-- [[.enqueue_into()]] `EXTRACTED`
-- [[.enqueue_scan()]] `EXTRACTED`
-- [[.active_migration_batch()]] `EXTRACTED`
-- [[.complete()]] `EXTRACTED`
-- [[.dequeue()]] `EXTRACTED`
-- [[.enqueue_migration_if_absent()]] `EXTRACTED`
-- [[.reschedule()]] `EXTRACTED`
-- [[.fail()]] `EXTRACTED`
-- [[.reenqueue_migration_if_absent()]] `EXTRACTED`
-- [[.library_has_history()]] `EXTRACTED`
-- [[.listener()]] `EXTRACTED`
-- [[.release_leases()]] `EXTRACTED`
+- .enqueue_derive_if_absent() `EXTRACTED`
+- .batch_status() `EXTRACTED`
+- .failures() `EXTRACTED`
+- .enqueue() `EXTRACTED`
+- .enqueue_into() `EXTRACTED`
+- .enqueue_if_absent() `EXTRACTED`
+- .enqueue_scan() `EXTRACTED`
+- .complete() `EXTRACTED`
+- .fail() `EXTRACTED`
+- .retry() `EXTRACTED`
+- .prune_finished() `EXTRACTED`
+- .reschedule() `EXTRACTED`
+- .note_unchanged() `EXTRACTED`
+- .forget_failures() `EXTRACTED`
+- .dequeue() `EXTRACTED`
+- .library_has_history() `EXTRACTED`
+- .record_seeded() `EXTRACTED`
+- .listener() `EXTRACTED`
+- .enqueue_stale_derivatives() `EXTRACTED`
+- .release_leases() `EXTRACTED`
 
 ### references
-- [[run()]] `EXTRACTED`
-- [[PgJobs]] `INFERRED`
+- accept() `INFERRED`
+- queued() `INFERRED`
+- .scan_directory() `INFERRED`
+- seed_examples() `INFERRED`
+- run() `EXTRACTED`
+- build() `INFERRED`
+- .import_bundle() `INFERRED`
+- failed() `INFERRED`
+- retry() `INFERRED`
+- batch_status() `INFERRED`
+- batch_events() `INFERRED`
+- seeded_finished_batch() `INFERRED`
+- scan() `INFERRED`
+- a_worker_dying_mid_scan_loses_only_what_it_held() `INFERRED`
+- drain() `INFERRED`
+- rebuild() `INFERRED`
+- a_batch_belonging_to_another_library_is_not_found() `INFERRED`
+- a_batch_that_queued_nothing_has_no_status_resource() `INFERRED`
+- a_running_batch_reports_its_counts() `INFERRED`
+- the_failure_list_pages_and_retry_puts_one_file_or_all_back() `INFERRED`
+- *…and 40 more `references` connection(s) not listed (lowest-degree first to go)*
 
 ---
 
-*Part of the graphify knowledge wiki. See [[index]] to navigate.*
+*Part of the graphify knowledge wiki. See [index](index.md) to navigate.*
