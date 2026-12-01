@@ -179,7 +179,7 @@ at **4 GiB**.
 
 | Id | Goal | Wave | Kind | Depends on | Owns | Migrations | Status | Branch |
 |---|---|---|---|---|---|---|---|---|
-| [D1](D1.md) | Docs and board tell the truth | 19 | lead, docs | — | `docs/`, README, PRODUCT, CLAUDE.md, DESIGN.md, `.design-sync/`, false code comments | — | ready | `docs/local-safe-yours` |
+| [D1](D1.md) | Docs and board tell the truth | 19 | lead, docs | — | `docs/`, README, PRODUCT, CLAUDE.md, DESIGN.md, `.design-sync/`, false code comments | — | merged `8a7f0bb` | `docs/local-safe-yours` |
 | [H1](H1.md) | A member lands in their own library | 20 | Rust (small) + web | — | `SessionUser.home_library`, `PgAccounts::home_library`, `web/src/lib/session.ts`, the `DEFAULT_LIBRARY_ID` fallbacks, the rig's `member` flow | — | open | `fix/member-home-library` |
 | [H2](H2.md) | Files are never overwritten or lost | 20 | Rust | — | `lapidary-storage/src/lib.rs` placement, `InboxWriter`, `recount`/`reap` in `repo.rs`, the ingest router and `Role`, the parse budget, `Sites::download_to`, bundle open | — | open | `fix/never-over-a-file` |
 | [H3](H3.md) | Backup, restore and upgrade for a local install | 21 | deploy + Rust (small) | — | `install.sh` subcommands, `lapidary-server paths`, `stack.sh roundtrip`, README's backup section | — | open | `feat/backup-restore` |
