@@ -50,14 +50,14 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   CHECK rather than four more values in that one.
 -->
 | Mesh formats: STL, 3MF, OBJ | 1 |
-| Folder tree per library, mirrored on disk — one directory per part | 1 |
-| Move a part between folders; renames its directory, `source_path` unchanged | 1 |
+| Folder tree per library: categories kept in the database, not directories — your folders on disk stay as they are (M4; until M4 the tree was mirrored on disk, one directory per part) | 1 |
+| Move a part between folders: a database change only, nothing renamed or moved on disk (M4), `source_path` unchanged | 1 |
 | Select many parts on the grid and move or delete them together, each part it could not change named with why | 2 |
-| Delete is final: one Delete behind a confirmation, the part leaves the library at once and its file stays on disk; no removed list, restore or purge (owner, 2026-10-17) | M3, built |
-| Your folders are indexed where they are: nothing is copied, renamed, moved or written under them; uploads and link imports go to an inbox folder; a changed file is refused on download until re-scanned; an overwritten revision keeps its figures, not its bytes | M4, built |
+| Delete is final: one Delete behind a confirmation, the part leaves the library at once and its file is moved into `_removed/<who>/` in the models folder, never deleted (A2); no removed list, restore or purge (owner, 2026-10-17) | M3, built |
+| Your folders are indexed where they are: nothing in them is copied, edited or written over, and the one move is a removed model's file into `_removed/` (A2). Lapidary writes only its own folders there (`uploads/`, `imports/`, `examples/`, `_removed/`) and a New folder you ask for (A9); since A2 the inbox that uploads and link imports go to is the models folder itself; a changed file is refused on download until re-scanned; an overwritten revision keeps its figures, not its bytes (`on_disk` false, its download a 410) | M4, built |
 | A model's pictures as a set: an import brings every picture on the page (up to 12) to each part, and a card with several flips through them without opening the part | M5, built |
 | A part's pictures in its owner's order, by drag and drop or move buttons, the first on the card edge to edge; a photograph goes ahead of a 3D-view snapshot or a 3MF thumbnail; Fetch details keeps the page's description and adds the site's categories to the tags | A15, built |
-| The redesign: a split sign-in with a drawn wireframe part, an intro into a stepper setup, a one-row header that marks the current page, cards and a part page where a still wireframe stands in for a missing picture, the whole picture on the stage with a filmstrip, dialogs that arrive and leave, and every page on one anatomy; Motion (pinned) beside anime.js, each behind one door | A16–A25, built |
+| The redesign: a split sign-in with a drawn wireframe part, an intro into a stepper setup, a one-row header that marks the current page, cards and a part page where a still wireframe stands in for a missing picture, the whole picture on the stage with a filmstrip, dialogs that arrive and leave, and every page on one anatomy; Motion (pinned) beside anime.js, each behind one door. *Since then the sign-in shows the library wall (A28) and an empty frame stands in for a missing picture (A29); the wireframe is gone* | A16–A25, built |
 | Accounts: a first-run setup wizard (with a setup code from the server log), sign-in and sign-out, and every route behind a session; `reset-password` for a lost admin password | A1, built |
 | One models folder: Import browses it and adds files or folders (with a page link, its details and your pictures) without copying; removing a model moves its file into `_removed/`, never deletes it; "Fetch details" fills a part from its page | A2, built |
 | Models per person: each person sees their own libraries, models, pictures and site keys; somebody else's is a 404 like an unknown id | A3, built |
@@ -85,10 +85,10 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   part has never moved", deliberately, because nothing acts differently on the two. If a UI
   ever reads it, that 404 starts to matter and belongs in the same change.
 -->
-| B-rep formats: STEP, IGES | 2 |
+| B-rep formats: STEP, IGES | **[—]** removed, R2 — refused at ingest by name, permanently; the library takes STL, 3MF and OBJ (and archives of them) |
 | Failed-file drawer with actionable errors and per-file retry | 2 |
 | Watched-folder ingest (agent) | **[—]** removed, S4 — the scan folder covers it |
-| Auto-detect and offer duplicate merge on ingest | 6 |
+| Auto-detect and offer duplicate merge on ingest | **[—]** removed, R3 — went with shape similarity; identity is the content hash, and no file is refused for sharing a name |
 
 ## 2. Browse, search, triage
 
@@ -120,7 +120,8 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   and the memory is that browser's, which is the limit. Amended rather than left to read as
   met by something narrower than it says.
 -->
-| Thumbnails inline from Postgres `bytea`, rendered at ingest or on demand per library | 1 |
+| Thumbnails inline from Postgres `bytea`, rendered at ingest or on demand per library | **[—]** removed, R3 — nothing renders; the old renders purged in R4 |
+| A card shows the part's own first picture, framed as its row says: inline with the page under 64 KB, else one `/api/blob/{hash}` load; a part with none shows an empty frame (A29) | R1, built |
 | Full-text search over names, tags, materials | 1 |
 <!--
   **Names only.** Recorded 2026-09-08, from the same audit as the stage-names row above.
@@ -144,7 +145,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   column takes no STABLE function and `array_to_string` is one. A word of either finds the part.
 -->
 | Trigram search for part numbers and filenames | 1 |
-| Faceted filters: format, material, library, tags, lifecycle | 2 |
+| Faceted filters: format, material, library, tags. *Lifecycle was never built and went with the revision states, S4* | 2 |
 <!--
   **Tags since `0022`.** Recorded 2026-09-13. Format, material and tag are facets beside the grid,
   each counted over what the grid shows and narrowed by the others' choices, never its own. Tags
@@ -163,16 +164,24 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
 -->
 | User-defined custom fields, max 8 offered as grid filters. Built (`2484c17`): text, number and choice, one GIN index; a number field filters by a range since goal 5 (`870ac66`), and each choice shows how many parts hold it (`0a193c4`) | 5 |
 | Turkish text search config per library. Built (`aad407e`), then removed at the owner's word (`8bb5ea4`): search is `simple` for every library | 5 |
-| Near-duplicate clustering with fold-into-or-link-as-variant. *"Fold into" is Phase 6's name for merging a duplicate — a soft delete that records the part kept; CLAUDE.md reserves "no merge" for versioning* | 6 |
-| Similarity search by geometry: a 35-float shape profile per part in a plain `real[]`, compared exactly in Rust. *Decided 2026-09-21: no pgvector in Phase 6; the ceiling is about 100k parts a library and the upgrade is one `ALTER`* | 6 |
+| Near-duplicate clustering with fold-into-or-link-as-variant. *"Fold into" is Phase 6's name for merging a duplicate — a soft delete that records the part kept; CLAUDE.md reserves "no merge" for versioning* | **[—]** removed, R3 — `0054` dropped `part_link` |
+| Similarity search by geometry: a 35-float shape profile per part in a plain `real[]`, compared exactly in Rust. *Decided 2026-09-21: no pgvector in Phase 6; the ceiling is about 100k parts a library and the upgrade is one `ALTER`* | **[—]** removed, R3 — `0054` dropped `part_shape`; the size, volume, area and triangle count stay |
 
 ## 3. Viewer and measurement
 
+**Narrowed on 2026-10-03** (the pivot, R1–R6, the owner's decision): nothing renders, the CAD kernel is
+gone, and the viewer is three.js on the part's original file when somebody presses **View in 3D**.
+Most of what this section listed was built, measured and then removed; those rows stay below, marked,
+so the history reads. `docs/ROADMAP.md` § "The pivot" has what went and why.
+
 | Feature | Phase |
 |---|---|
-| three.js viewer, glTF + meshopt, LOD streaming | 3 |
-| Prefetch L0 and warm the viewer on hover, L1 on inspector open; the viewer's code also loads once the grid is idle, and the viewer warms as a part's page opens | 3 |
-| Assembly tree navigation, isolate and hide | 3 |
+| three.js viewer on the part's original STL, OBJ or 3MF, loaded only when somebody presses View in 3D; nothing loads a mesh because a page opened or a pointer moved | R1, built |
+| The viewer reads the model in a worker, off the page's thread, so a large model never freezes the page; a 3MF reader of our own that follows the server's (components, transforms, units) | A11, built |
+| The view's tools: a millimetre grid, the part's box and its size, and the distance between two points clicked on the mesh with their coordinates and ΔX/ΔY/ΔZ — every figure read from the mesh and marked ≈ (approximate); an X/Y/Z axis gizmo | A12, built |
+| three.js viewer, glTF + meshopt, LOD streaming | **[—]** removed, R1 — no glTF, no meshopt, no ladder; the original file is read instead |
+| Prefetch L0 and warm the viewer on hover, L1 on inspector open; the viewer's code also loads once the grid is idle, and the viewer warms as a part's page opens | **[—]** removed, R1 — nothing prefetches and nothing warms |
+| Assembly tree navigation, isolate and hide | **[—]** removed, R1 and R3 — went with the GLB's `extras.parts` |
 <!--
   **Isolate and hide since glb-3.** Recorded 2026-09-13. The tree offers Hide/Show and Isolate per
   node, and Show all parts, when the view drew a rung that counts triangles per placed part
@@ -180,17 +189,16 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   picked, so one part among 200 can be measured with the rest hidden. `ROADMAP.md` records the
   check.
 -->
-| Point-to-point, edge length, diameter, angle | 3 |
-| Snap to analytic B-rep entities; exact nominal values | 3 |
+| Point-to-point, edge length, diameter, angle | **[—]** removed, R1 — two-point distance on the mesh came back in A12, above |
+| Snap to analytic B-rep entities; exact nominal values | **[—]** removed, R1 and R3 — no B-rep is read since R2 |
 <!--
   Planes, cylinders and circular edges since bridge 6. Spheres, tori and cones since goal 4 (`2b19af8`):
   - exact: a sphere's diameter, a torus's tube diameter, and a cone's included angle;
   - approximate: a cone's diameter where it was clicked.
 -->
-
-| Mesh-derived values visibly labelled "approximate" | 3 |
-| Wall thickness | 3 |
-| Section plane. Capped (`13fd3bf`): a closed mesh's cut face is filled, and an open one says why not | 5 |
+| Mesh-derived values visibly labelled "approximate" — every figure on a part's page and in the view's tools carries its ≈ | 3 |
+| Wall thickness | **[—]** removed, R1 |
+| Section plane. Capped (`13fd3bf`): a closed mesh's cut face is filled, and an open one says why not | **[—]** removed, R1 |
 <!--
   **Early, recorded 2026-09-14.** A cut along X, Y or Z across the part's box, moved with a slider
   and flipped. Picks and wall-thickness rays count only what the cut left drawn. `ROADMAP.md` Phase 5
@@ -198,7 +206,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   walls of its holes. **Capping came after it** (`13fd3bf`): a closed mesh's cut face is filled through
   the stencil buffer, and an open one says why it cannot be.
 -->
-| PMI / GD&T display from AP242 | 5 |
+| PMI / GD&T display from AP242 | **[—]** removed, R1 and R3 — no STEP file is read since R2 |
 <!--
   **Listed since bridge 6.** Recorded 2026-09-13. Dimensions with their bounds, geometric
   tolerances with the datums they refer to, and datums, read from an AP242 file's semantic PMI and
@@ -206,7 +214,7 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
   (`d0a9a86`), and checked only against a fixture
   OCCT wrote. `ROADMAP.md` Phase 5 records the check and the limits.
 -->
-| Explode view | 5 |
+| Explode view | **[—]** removed, R1 |
 <!--
   Built in goal 4 (`f128516`), for a rung that counts its placed parts (`extras.parts`):
   - a slider moves each part straight out from the assembly's centre;
@@ -221,20 +229,23 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
 |---|---|
 | Immutable revisions, content-addressed | 4 |
 | Lineage DAG with `origin` on each revision | 4 |
-| Version history: every revision, its figures, and a download of its own file | 4 |
+| Version history: every revision, its figures, and a download of its own file while it is still on disk — a file overwritten in place keeps its figures, and its download answers 410 (M4) | 4 |
 | Geometric diff: Δ volume, bbox, mass, counts | **[—]** removed, S4 |
 | Visual overlay diff (grey ghost vs solid) | **[—]** removed, R3 |
 | Pessimistic check-out / check-in locks | **[—]** removed, S4 |
 <!--
-  Every library keeps a part's history since S4 (2026-10-16): a changed file is the next revision, the
-  previous file kept under `revisions/<label>/`. `origin` is `ingest` or `upload`; `agent` is read from
-  older rows. Each revision shows its own figures, always ≈, mass from today's density, and centre of
-  mass. The diff, the locks and the library modes that gated revisions were removed with S4.
+  Every library keeps a part's history since S4 (2026-10-16): a changed file is the next revision. At S4
+  the previous file was kept under `revisions/<label>/`; since M4 nothing is copied, so a revision whose
+  file was overwritten in place keeps its hash and figures, is marked `on_disk = false`, and its download
+  answers 410 (an earlier file somewhere else, such as an upload under another name, stays downloadable).
+  `origin` is `ingest` or `upload`; `agent` is read from older rows. Each revision shows its own figures,
+  always ≈, mass from today's density, and centre of mass. The diff, the locks and the library modes that
+  gated revisions were removed with S4.
 -->
 
 
 | Lifecycle states + approvals | **[—]** removed, S4 — never built |
-| Per-face Hausdorff heatmap, async | 8 |
+| Per-face Hausdorff heatmap, async | **[—]** removed with the geometric diff, S4 — never built |
 | Merge, branches, textual diff | **[—]** |
 
 ## 5. External tools
@@ -243,19 +254,20 @@ Phase tags map to `docs/ROADMAP.md`. `[—]` means deliberately not planned.
 |---|---|
 | `Target` trait with automatic format negotiation | 4 |
 | Download `variant=original` (byte-identical, hash shown) | 1 |
-| A stable link per part, `/api/parts/{id}/file`: always the current file, Range and `If-Range`, a Copy link that works on plain http. Access is whoever reaches the port | F2, built |
+| A stable link per part, `/api/parts/{id}/file`: always the current file, Range and `If-Range`, a Copy link that works on plain http. Signed in only since A1, like every route that reads a library: a browser with a session gets the file, a slicer or script without one does not | F2, built |
 | Download derivatives, `.lapidary.` infix | 3 |
 <!--
-  Built: `variant=l0|l1|l2`, and since goal 4 `variant=3mf|stl` (DATA §5.1).
+  Built: `variant=3mf|stl` since goal 4 (DATA §5.1). `variant=l0|l1|l2` was built too and went with
+  the rungs in R3; a stale link gets a sentence naming the variants that exist.
   - A format negotiates through `Target`: the original when the file is already in it, else a
-    mesh export the worker wrote (`POST /api/parts/{id}/exports/{format}`), and a 400 for a B-rep
+    mesh export the job loop wrote (`POST /api/parts/{id}/exports/{format}`), and a 400 for a B-rep
     format on a mesh part.
   - The part page offers "3MF for a slicer" on a part no slicer reads as it is.
 -->
 | Streaming ZIP bundle + `manifest.json` | 5 |
 <!--
   Export built in Phase 4 slice 2: POST /api/libraries/{id}/bundle, planned first.
-  - STORE entries written by hand, with every revision and a manifest.
+  - STORE entries written by hand, with every revision still on disk (M4) and a manifest.
   - At most 500 parts, and under 4 GiB (no ZIP64).
   - Import built too: POST /api/libraries/{id}/imports.
     - The worker checks the whole bundle, then replays each part's revisions.
@@ -283,7 +295,7 @@ none of it depends on anything Phase 2 onwards adds.
 | A 3MF’s own thumbnail as its picture, through the package’s relationship, never over one somebody chose (84 of the owner’s 89 3MFs; the other 5 exceed the triangle cap) | F1, built |
 | Keep the 3D view on screen as the picture of a part that has none | F1, built |
 | Bambu Studio and Orca 3MFs (Production extension `p:path` components) ingest | F1, built |
-| Import a model from its Printables, Thingiverse or MyMiniFactory page: its meshes, name, creator, licence, tags and picture | F3, built (Printables checked live; MyMiniFactory's details and pictures checked live with an API key, A14 — its downloads need an OAuth token; Thingiverse awaits a key) |
+| Import a model from its Printables, Thingiverse or MyMiniFactory page: its meshes, name, licence, tags and pictures, with a source row naming the page and the site (`part_source.vendor` holds the site's name). The creator is used only as a folder name, `imports/<owner>/<site>/<creator>/<model>/`; nothing records them — a creator record is planned goal C1 | F3, built (Printables checked live; MyMiniFactory's details and pictures checked live with an API key, A14 — its downloads need an OAuth token; Thingiverse awaits a key) |
 | A Settings page for each site's key: saved, shown by its last four characters only, and checked against the site | F3, built |
 | MakerWorld import | **[—]** its files sit behind a browser check a server cannot pass |
 | Attach product/source URL, vendor, SKU, price | 1 |
@@ -313,12 +325,12 @@ Three rows changed meaning rather than only phase, and each is a decision:
   adding it later stays additive. Phase 5's exit was rewritten to match on 2026-09-15 (`ROADMAP.md`,
   Phase 5).
 
-A grid card shows the part's **own first image** since R1 (2026-10-03), framed as its row says, with
-the rendered thumbnail behind it until R4 purges the renders. The grid carries only inline bytes, so an
-image over `INLINE_LIMIT` arrives as a hash and the card emits `/api/blob/{hash}` — one immutable image
-load, never a second API request. *(The line here used to say this needed "a 17th column". That premise
-died when `GridRow` became a named `FromRow` struct: a column is a field, and the grid now carries nine
-more than it did.)*
+A grid card shows the part's **own first image** since R1 (2026-10-03), framed as its row says, or —
+with none — an empty frame (A29); the rendered thumbnails were purged in R4. The grid carries only
+inline bytes, so an image over `INLINE_LIMIT` arrives as a hash and the card emits `/api/blob/{hash}` —
+one immutable image load, never a second API request. *(The line here used to say this needed "a 17th
+column". That premise died when `GridRow` became a named `FromRow` struct: a column is a field, and the
+grid now carries nine more than it did.)*
 
 ## 7. Build graph (blueprint board)
 
@@ -331,7 +343,7 @@ The largest subsystem. Detailed spec below.
 | Process types with JSON Schema params (print, mold, cut, mill…) | 7 |
 | User-defined process types per library | 7 |
 | Edges carry quantity; cycle rejection at write time | 7 |
-| Import BOM from CAD assembly tree to seed a graph | 7 |
+| Import BOM from CAD assembly tree to seed a graph | **[—]** — no CAD assembly is read since R2 and R3 (STEP is refused at ingest, the tree went with `extras.parts`) |
 | Graph versioned like a part | 7 |
 | Build runs separate from graphs | 7 |
 | Ready-set: "what do I make next", critical path + batch affinity | 7 |
@@ -347,7 +359,7 @@ The largest subsystem. Detailed spec below.
 | Feature | Phase |
 |---|---|
 | Widget registry with sizing constraints and config schema. Built (`a20b3aa`): `Record<Widget['kind'], WidgetSpec>` keyed off the Rust union, so a kind added in Rust fails `tsc` until the web draws it | 6 |
-| Drag-resize grid layout, **hand-rolled** on a 12-column grid with arrow-key move and Shift+arrow resize, persisted **per browser** until there are users (Phase 8), as the grid's own preferences are. Built (`a20b3aa`) | 6 |
+| Drag-resize grid layout, **hand-rolled** on a 12-column grid with arrow-key move and Shift+arrow resize, persisted **per browser**, as the grid's own preferences are — still, though accounts exist since A1–A4; a layout per person is planned goal H5. Built (`a20b3aa`) | 6 |
 | Named groups / sections. Built (`a20b3aa`) | 6 |
 | Single batched `/api/dashboard/resolve` endpoint. Built (`c686b46`): 1–32 keys, always 200, `ok`/`timedOut`/`failed` a key, four at a time with each key's two seconds starting after its permit | 6 |
 | Live patches over the existing SSE stream. Built (`8b9f94c`, `a20b3aa`) **as a re-resolve, not a patch**: the stream carries only a library id, so the browser is told which library changed and asks again for what it shows. One upload is several events — the part, then each job finishing — so a busy library re-resolves a few times, each time only its own keys | 6 |
@@ -357,11 +369,12 @@ The largest subsystem. Detailed spec below.
 
 | Feature | Phase |
 |---|---|
-| Multi-user auth, RBAC | 8 |
+| Multi-user auth: local accounts, a first-run setup wizard, sign-in on every route, models per person, sharing between people on one install, an admin who adds, resets and removes people | A1–A4, built |
+| RBAC beyond the admin and everybody else | 8 |
 | Audit log | 8 |
 | Settings → Compute: enrol, list, drain, revoke worker nodes | 8 |
 | Remote worker lease protocol with heartbeats | 8 |
-| Kernel-version pinning across the fleet | 8 |
+| Kernel-version pinning across the fleet | **[—]** removed, R2 — never built; there is no kernel; `kernel_version` is the export writers' cache key, frozen |
 | Ed25519 offline licence, `max_workers`, grace period on expiry | 8 |
 | Air-gapped install: image bundle + Quadlet units | 8 |
 | Export-everything bundle (non-lock-in) | 8 |

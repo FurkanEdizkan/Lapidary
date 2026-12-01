@@ -3,12 +3,12 @@
 | Doc | Contains | Read before |
 |---|---|---|
 | [`../CLAUDE.md`](../CLAUDE.md) | Non-negotiable product and technical rules, style | Always loaded |
-| [`../README.md`](../README.md) | What Lapidary is, its status, and how to run the stack — including why the api and worker ports are split | Running it for the first time |
+| [`../README.md`](../README.md) | What Lapidary is, its status, and how to run the stack — including why the API and the job worker are one process, and what is left of the old split | Running it for the first time |
 | [`../PRODUCT.md`](../PRODUCT.md) | Who the product is for, what it promises, and the WCAG 2.2 AA commitment | Any user-facing decision, and before trading accessibility for anything |
 | [`../DESIGN.md`](../DESIGN.md) | The visual system: palette with measured contrast, type, radii, components, named rules. The live tokens are `web/src/styles.css`; this is why they are what they are | Any change to how the web app looks |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Checkout setup, the commit-message rules, the verification bar, what a PR needs. Not yet open to outside contributions | Your first commit |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Crate graph and layering, deployment topology, full tech stack, supply chain policy, licensing | Any structural work, new crate, dependency, or deployment change |
-| [`DATA.md`](DATA.md) | Blob CAS, compression and tiering, deletion semantics, fast-open path, metadata extraction, schema, search, source links, upload/download, versioning, watcher | Anything touching storage, the database, ingest, search, or the round-trip |
+| [`DATA.md`](DATA.md) | Blob CAS, compression and tiering, deletion semantics, fast-open path, metadata extraction, schema, search, source links, upload/download, versioning | Anything touching storage, the database, ingest, search, or the round-trip |
 | [`FEATURES.md`](FEATURES.md) | Complete feature list by area with phase tags and explicit non-goals; detailed build-graph spec | Scoping any feature, or checking whether something is deliberately excluded |
 | [`ROADMAP.md`](ROADMAP.md) | Ten phases with hard exit criteria, commercial model, open items | Planning work order, or deciding whether something is in scope yet |
 | [`prototype-notes.md`](prototype-notes.md) | What the deleted Node prototype established: domain shape, search payload, LOD approach | Designing `lapidary-core` types or search. Its LOD half is history: there is no ladder since 2026-10-03. Search lives in `lapidary-db` and migrations `0016`/`0020` today |
@@ -42,7 +42,7 @@ Code registers those marketplaces and enables the plugins; `/plugin` shows their
 |---|---|
 | `superpowers@claude-plugins-official` | The slice plans name `superpowers:subagent-driven-development` as a required sub-skill, and the handoffs call its `scripts/` to regenerate a task ledger |
 | `my-skills@furkan-skills` | `conventional-branches`, `conventional-commits`, `modular-services` — this repo's commit and branch conventions |
-| `rust-analyzer-lsp@claude-plugins-official` | A twelve-crate Rust workspace |
+| `rust-analyzer-lsp@claude-plugins-official` | A Rust workspace of nine library crates, `bin/lapidary-server` and `xtask` |
 | `ponytail@ponytail` | Bias toward the smaller solution |
 
 Skills are **declared, not vendored**. The three in `my-skills` used to be copied into
@@ -102,8 +102,9 @@ this one owns. Committing it would fork the skills, which is what moving them ou
 - `derivative` holds only `export_stl` and `export_3mf`, and `0055`'s predicate says
   `kind NOT IN (those two)` rather than naming the seven kinds it deleted — so a kind nobody
   thought to list is settled too.
-- A card shows no picture for most parts, because nothing produces one. That is the product,
-  not a missing feature: a picture is something a person adds.
+- A card shows no picture for many parts, because nothing renders one. That is the product,
+  not a missing feature: a picture is one a person added, the thumbnail inside a 3MF (read at
+  ingest, F1), the view somebody kept from the 3D viewer, or one a link import brought.
 - There is no file watcher: the scan button walks the mounted folder. The desktop agent that watched a
   folder went with S4 (inotify does not propagate through Docker Desktop bind mounts on macOS or
   Windows, which is why it was never in a container).

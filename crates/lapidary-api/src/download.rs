@@ -21,8 +21,9 @@
 //! `variant`, it will not serve bytes whose stored compression nobody recorded, it will
 //! not serve bytes that do not hash to the digest we filed them under, and it will not
 //! convert. The last one is not a limitation to lift here — converting reads the source
-//! through the CAD kernel, which this crate cannot link (`xtask/src/layers.rs`), so a
-//! converted download (`variant=3mf`, `variant=stl`) is a derivative the worker wrote,
+//! through `lapidary-cad`'s mesh readers and writers, which this crate cannot link
+//! (`FORBIDDEN_PAIRS`, `xtask/src/layers.rs`), so a converted download (`variant=3mf`,
+//! `variant=stl`) is a derivative the job loop wrote,
 //! asked for at `POST /api/parts/{id}/exports/{format}` and only served from here.
 //!
 //! # The body streams, and what that cost

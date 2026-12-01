@@ -13,7 +13,7 @@ Treating these the same is the most common way this kind of app becomes slow and
 
 | Class | Examples | Size | Re-derivable? | Access |
 |---|---|---|---|---|
-| **Source** | STL, 3MF, OBJ — and the STEP and IGES files an install held before they were refused | 1 MB – 2 GB | **Never** | Cold |
+| **Source** | STL, 3MF, OBJ, and a `.zip`, `.7z` or `.rar` pack kept whole (A13) — and the STEP and IGES files an install held before they were refused | 1 MB – 2 GB | **Never** | Cold |
 | **Derivative** | the two slicer exports, `export_stl` and `export_3mf` | 100 KB – 200 MB | Yes, deterministically | Warm |
 | **Preview** | a part's own `part_image` pictures | 5 – 60 KB | **No** — somebody chose them | **Hot** |
 
@@ -25,35 +25,52 @@ derive cheaply, it is a picture a person added, so it is **not re-derivable** an
 the quarantine machinery does not yet know about — see R4's finding, repeated under §1.6.
 
 ```
-<ingest mount>/                        LAPIDARY_INGEST_DIR: the owner's folders, mounted :ro
-  Terrain/Rocks/cliff.stl              read where it is; nothing is ever written here
-<inbox>/                               LAPIDARY_INBOX_DIR: Lapidary writes here, once
-  uploads/<path the browser reported>  an upload; `name (2).stl` beside it, never over it
-  imports/<site>/<creator>/<model>/…   a link import; a re-import may replace its own file
-  imports/bundles/<source path>        an imported bundle's parts
+<models folder>/                       LAPIDARY_INGEST_DIR (`/models`), or the folder chosen in
+                                       the wizard or Settings (A6); mounted read-write (A2)
+  Terrain/Rocks/cliff.stl              a model the owner put there: read where it is, never written
+  uploads/<person>/<path the browser reported>  an upload; `name (2).stl` beside it, never over it
+  imports/<person>/<site>/<creator>/<model>/…   a link import; a re-import may replace its own file
+  imports/<person>/bundles/<source path>        an imported bundle's parts
   examples/…                           the bundled examples, copied in by the first start
+  _removed/<person>/<its path>         a removed part's file, moved here (§1.6); never scanned
 <storage-root>/                        LAPIDARY_STORAGE_ROOT: Lapidary's own store
   blobs/ab/cd/<blake3>                 exports, pictures over 64 KB, imported bundles
   libraries/…                          files of parts indexed before M4, left where they are
 ```
 
-**Your folders, read where they are (M4, owner, 2026-10-17: "use the directed file path of each
-file or folder").** A scan records where each file is and reads it there. Lapidary never copies,
-renames, moves, writes or deletes anything under the ingest mount — no `metadata.json` beside a
-file, no `revisions/` directory, no model directory of its own. `LibraryReader` is the only handle
-onto those folders and has no method that writes; the `:ro` mount is the backstop, and `cargo xtask
-check-deploy` refuses a compose file that mounts them writable.
+**One models folder, read where it is (M4, owner, 2026-10-17: "use the directed file path of each
+file or folder"; A2 the same day).** A scan records where each file is and reads it there: no
+`metadata.json` beside a file, no `revisions/` directory, no model directory of its own, and a file the
+owner put there is never edited, written over, copied or deleted. Every read goes through
+`LibraryReader`, which has no method that writes. **The folder is mounted read-write since A2**
+(`deploy/compose.yaml`), because Lapidary writes two kinds of thing into it: new files under its own
+folders (`uploads/`, `imports/`, `examples/`, through `InboxWriter`), and a removed part's file, which
+`move_to_removed` moves into `_removed/<person>/` with a `rename(2)` — the only time a model is moved,
+and never an unlink. (The folder picker's New folder, A9, also makes one empty folder where an admin asks.) No mount
+backs that rule up any more. What does is narrower: inside `lapidary-api`, `cargo
+xtask check-deploy` allows `InboxWriter` only in `upload.rs`, `move_to_removed` only in `retire.rs`, and
+`remove_file` / `remove_dir` only in `upload.rs`, for its own staging files — a textual lint, not a
+seal. A scan and the Import browser never enter `_removed/`.
 
-**Every `file` row names its root** (`0062`): `library` (the owner's folders, `storage_path` is the
-library's own folder joined with its `source_path`), `inbox`, or `store` — every row from before M4,
-whose bytes stay exactly where they were and still download, at a path under the store or, when
-`storage_path` is NULL, at `blobs/ab/cd/<hash>` decoded at the level the row recorded. Nothing writes
-a `store` source row any more, and nothing moves or deletes one.
+**The inbox is the models folder itself** since A2, unless `LAPIDARY_INBOX_DIR` names another
+(`bin/lapidary-server/src/main.rs`); compose sets none. Another person's `uploads/<them>/` and
+`imports/<them>/` are theirs: the Import browser will not open them and a scan of your library skips
+them (A3, A38). *Until A2* the folders were mounted `:ro`, `LAPIDARY_INBOX_DIR` was a separate folder
+that the server refused to start with inside them, and check-deploy refused a compose file that
+mounted them writable.
 
-**A library has a folder** (`library.root`, under the mount; `''` is the whole of it, which is what
-every library scanned before M4). A part's `source_path` is relative to that folder and stays its
-identity. **A category is the library's own grouping**: moving a part between categories, or renaming
-one, is a database change and moves nothing on disk.
+**Every `file` row names its root** (`0062`): `library` (a file a scan found in the models folder;
+`storage_path` is its `source_path`), `inbox` (a file Lapidary wrote there — the same folder since A2),
+or `store` — every row from before M4, whose bytes stay exactly where they were and still download, at
+a path under the store or, when `storage_path` is NULL, at `blobs/ab/cd/<hash>` decoded at the level
+the row recorded. Nothing writes a `store` source row any more, and nothing moves or deletes one.
+
+**A library holds what a person added to it** (A2, `0064`). It is no longer one folder of the mount
+but the files and folders a person chose in the Import browser, one `library_source` row each (§8). A
+scan walks those, and a part's `source_path` is its path under the models folder and stays its
+identity. `0064` turned each library's old `library.root` into its one source, put that folder in
+front of its parts' paths, and dropped the column. **A category is the library's own grouping**:
+moving a part between categories, or renaming one, is a database change and moves nothing on disk.
 
 **A changed file is a new revision with its file where it is.** The owner overwrote the previous
 bytes, and Lapidary keeps no copy: the earlier revision keeps its figures and its hash, is marked
@@ -102,7 +119,7 @@ between the two lives only in UI wording (§1.5), never on disk.
 Deployments from before this change kept everything in a named volume, `lapidary-blobs`,
 mounted at `/var/lib/lapidary`. The storage root is now a bind-mounted host directory and
 `deploy/compose.yaml` no longer declares that volume, so **`compose up` after the upgrade
-starts api and worker on an empty directory while the old volume still holds the store.**
+starts the app on an empty directory while the old volume still holds the store.**
 Nothing copies it for you. Do it before the first start:
 
 ```sh
@@ -123,10 +140,13 @@ deliberate and is not a lapse in "pin everything": this is a throwaway `cp` cont
 never runs in the deployment, and copying `deploy/Containerfile`'s digest here would only
 give it a second copy to rot.
 
-`cp -a` preserves ownership, which matters because the container writes as uid 10001
-(`lapidary`). The destination directory must be writable by that user too:
-`podman unshare chown -R 10001:10001 storage` under rootless Podman, which maps that uid
-into your subuid range, or `sudo chown -R 10001:10001 storage` under rootful Docker.
+`cp -a` preserves ownership, and since A7 the copy's owner no longer has to be right by hand.
+The container starts as root only to choose who to run as — `LAPIDARY_UID` / `LAPIDARY_GID` in
+`deploy/.env`, else the owner of `deploy/`, which is whoever installed Lapidary, else uid 10001
+(`lapidary`) — and `deploy/entrypoint.sh` hands the storage root to that user (`chown -R`) before it
+drops to them; it never runs the server as root on a rootful engine. *Until A7* the container always
+wrote as uid 10001, and this step ended with `podman unshare chown -R 10001:10001 storage` under
+rootless Podman or `sudo chown -R 10001:10001 storage` under rootful Docker.
 
 **Skip the copy and nothing fails at boot** — which is what makes this worth reading. The
 grid renders normally, because a card's picture comes from `part_image` and never from the store's
@@ -258,29 +278,47 @@ the wire and the panel rather than left printing "0 B of thumbnails in the datab
 ever. The column itself stays because dropping it would need
 `derivative_storage_is_exclusive` restated and would return no space without the same
 `VACUUM FULL derivative` the deleted rows already need — risk without a byte to show for
-it. **The grid's one-query property is unchanged**, and now comes from `part_image`: the
-page query carries the first picture's inline bytes on the row, and an image over
-`INLINE_LIMIT` arrives as a hash the card emits as `/api/blob/{hash}` — one immutable
-`<img>` load, never a second API request (R1).
+it. **The grid page is still one query, and a card's picture is now an address** (A30):
+`/api/blob/{hash}` for an image stored as a blob, `/api/parts/{id}/images/{imageId}` for one
+kept inline on its `part_image` row — one cached `<img>` load either way, never a second JSON
+request. From R1 until A30 the page query carried the inline bytes on the row as a `data:` URL;
+on 20,336 parts that made a 60-card page 0.7–3.8 MB, and reading the address instead made it
+45 kB (`docs/goals/A30.md`).
 
 ### 1.6 Deletion is one step
 
 **Delete is delete** (owner, 2026-10-17: "we don't want a restore option; if it is deleted it is
 deleted"). `PgParts::delete` takes a part out of the library at once, in one transaction: its
-revisions, files, derivatives, pictures, sources and move trail, child-first because nothing
-declares `ON DELETE CASCADE`. Deleting a category does the same to every part under it, through
-the same helper, and then deletes the folders. There is no restore, no purge and no removed list;
-the confirmation in front of the button is where a person changes their mind.
+revisions, files, derivatives, pictures, sources, shares and move trail, in `delete_parts`
+(`crates/lapidary-db/src/repo.rs`), child-first because the core tables (`0002`) declare no
+`ON DELETE CASCADE`. Deleting a category does the same to every part under it, through the same
+helper, and then deletes the folders. There is no restore in the app, no purge and no list of
+removed parts; the confirmation in front of the button is where a person changes their mind.
 
-**The model file is never touched.** Delete takes rows and nothing else. No `quarantined_file`
-row is written and a source file's hash is not recounted — those two were how purge used to hand
-a part's own file to the reaper — so nothing the hourly sweep reads ever names it. The cost is a
-`blob.ref_count` that stays above the true count for those bytes, which only errs towards keeping
-them. Only the deleted part's **derivative** hashes are recounted, so a cached export nothing
-points at any more enters the ordinary 30-day quarantine cache eviction (§1.5) uses.
+**The model file is moved, never deleted** (A2, owner, 2026-10-17: "it can't delete the real
+model, only remove it from its library"). Before the rows go, `delete_parts` collects each of the
+parts' files that is still on disk and is not in the store; after them, it answers the ones no
+remaining `file` row — in any library, anybody's — still names. The route moves each of those into
+`_removed/<person>/<its path>` in the models folder (`crates/lapidary-api/src/retire.rs`,
+`lapidary_storage::move_to_removed`): a `rename(2)`, never an unlink, and a name already taken there
+gets `name (2).stl` beside it. A file another part still uses stays where it is. One that cannot be
+moved stays too: the answer lists it, the log says why, and the rows are already gone. A removal
+made by mistake is a file a person moves back.
 
-A re-scan of a deleted part's file finds no row and ingests it as a new part, naming the very file
-the deleted one did, where it is (M4): no copy is made.
+**Removing a source is different, and moves nothing.** Taking a file or folder out of a library
+(`DELETE /api/libraries/{library}/sources/{source}`, `PgSources::remove`) takes out the parts under it
+that no other source of the library covers, as rows only: the folder is the person's, and the files
+stay where they are.
+
+No `quarantined_file` row is written and a source file's hash is not recounted — those two were how
+purge used to hand a part's own file to the reaper — so nothing the hourly sweep reads ever names it.
+The cost is a `blob.ref_count` that stays above the true count for those bytes, which only errs
+towards keeping them. Only the deleted part's **derivative** hashes are recounted, so a cached export
+nothing points at any more enters the ordinary 30-day quarantine cache eviction (§1.5) uses.
+
+A re-scan does not bring a removed part back: its file is in `_removed/`, which no scan enters.
+Moved back to where it was, the next scan of a library that covers that path finds it and ingests
+it as a new part, read where it is (M4).
 
 Migration `0061` deleted every part and folder that was soft-deleted before this, the same way,
 and dropped `deleted_at` from `part` and `folder`.
@@ -314,9 +352,9 @@ it: it wants the third term in `recount` and in `reap`'s predicate, added togeth
 route.
 
 *What the panel does not say.* A quarantined blob has nothing pointing at it and therefore no
-library, so quarantined bytes appear only in the instance-wide view. A deleted part's model
-file, left on the disk, is in no tracked figure at all; the instance view's directory walk is
-the number that still sees it.
+library, so quarantined bytes appear only in the instance-wide view. A removed part's model
+file, moved into `_removed/`, is in no figure at all: the instance view's on-disk walk reads
+Lapidary's own store, not the models folder.
 
 **What `blob.stored_bytes` counts** (2026-09-15, migration `0026`).
 - It is the size of the content-addressed copy under `blobs/`, and 0 when the bytes are filed only in
@@ -324,7 +362,8 @@ the number that still sees it.
 - A filed file's size is on its `file` row, and the sweep counts it there, once.
 
 Keep the two apart in every string that reaches a user. **Delete** takes a part out of the
-library and leaves its file on disk. **Cache eviction** (§1.5) drops derivatives the app can
+library and moves its file into `_removed/`, unless another part still uses it; it never deletes a
+file. **Cache eviction** (§1.5) drops derivatives the app can
 rebuild and never touches a source file. Wording that lets either read as the other is a
 defect, not a nicety.
 
@@ -380,7 +419,7 @@ What a part costs to open now:
 
 | | Where it comes from | When |
 |---|---|---|
-| The card's picture | `part_image`, the part's own first image — inline bytes on the grid row under `INLINE_LIMIT` (64 KB), else `/api/blob/{hash}` | Whenever somebody adds one. A part with none names its format instead |
+| The card's picture | `part_image`, the part's own first image — by address since A30: `/api/parts/{id}/images/{imageId}` for one stored inline (under `INLINE_LIMIT`, 64 KB), else `/api/blob/{hash}` | Whenever somebody adds one. A part with none names its format instead |
 | The part page | the same metadata the grid reads, plus the gallery's own request | On open |
 | The 3D view | `GET /api/revisions/{id}/download?variant=original`, read by three's own loader for the format (`web/src/components/mesh.ts`) | **Only on a `view` press** |
 
@@ -415,15 +454,18 @@ coarse rung ever comes back, this is the decision to reopen; nothing else here d
 `/api/blob/{blake3}` can never return different bytes:
 
 ```
-Cache-Control: public, max-age=31536000, immutable
+Cache-Control: private, max-age=31536000, immutable
 ETag: "{blake3}"
-Accept-Ranges: bytes
 ```
 
-Repeat opens hit the browser cache with no round trip and no invalidation logic.
+Repeat opens hit the browser cache with no round trip and no invalidation logic. `private`, not
+`public`, since A38: the bytes go only to a person who can reach them, so no cache in between may
+keep them for anybody else. `Accept-Ranges: bytes` was in this block and is not sent: the route
+answers whole bytes, and a range request goes to `/api/parts/{id}/file` (F2).
 
 **But content addressing is not authorization.** Every blob request must verify the
-principal has access to a part referencing that blob in their tenant. Hashes leak into
+principal may read a part referencing that blob — their own, or one shared with them (§8).
+`blob.rs` asks it of a part's exports and of its pictures. Hashes leak into
 manifests, logs, bundles and support tickets — knowing one must never be a capability.
 
 ### 2.4 Nothing prefetches, and nothing warms
@@ -473,7 +515,7 @@ on the machine's GPU instead, `--throttle` emulates 100 Mbit, and `--dwell` is h
 pointer rests on a card before it presses. `--direct` opens each part's own page from a link
 instead, a fresh session each time, and times the view press on a cold page. It needs a stack and
 a browser, so it is not a verify gate; `ROADMAP.md` records what it measured and how. A stack need
-not be compose: `lapidary-server` run natively as `api` and `worker`, with the built web served by
+not be compose: `lapidary-server` run natively — one process since S1 — with the built web served by
 `npx vite preview`, whose `/api` proxy is the dev server's, times the same pages. `scripts/e2e/`
 drives it as the `TIMING` half of a `stack.sh drive` run.
 
@@ -671,8 +713,9 @@ are non-empty. Users tolerate missing counts; they do not tolerate a 900 ms filt
 ### 3.6 Saved filters
 
 A saved filter is a name for the grid's filters (search, category, format, material, tag), kept
-per library in `saved_filter` (`0023`). It is shared by everyone who opens that library, because
-there are no users yet.
+per library in `saved_filter` (`0023`). It was made per library, not per person, before there were
+accounts; since A3 a library is one person's (§8), so its filters are its owner's, and
+`auth::scope` keeps everybody else's requests out.
 
 - **JSONB, by §3.2's rule.** Nothing filters, sorts or facets on a saved filter's contents.
 - **The API keeps only what the grid's URL carries,** trimmed. It refuses any other key, and refuses
@@ -786,8 +829,9 @@ produced carries the `.lapidary.` infix.
 `Content-Disposition` must use RFC 5987 (`filename*=UTF-8''…`). Turkish part names
 contain ğ, ş, ı and a naive `filename=` mangles or breaks the download.
 
-Download is just a `Target` whose `accepts()` the user picks manually — so send-to-app
-degrades to download naturally when no agent is present.
+Download is just a `Target` whose `accepts()` the user picks manually. *(This line went on "so
+send-to-app degrades to download naturally when no agent is present"; the desktop agent that sent a
+part to an app went with S4, 2026-10-16, so there is no send-to-app left to degrade.)*
 
 **Built in slice 5, with three things this section did not specify.** `variant=original`
 was the only legal value then — `variant=3mf` was a 400 naming what to send (goal 4 made
@@ -832,7 +876,7 @@ POST /api/uploads/probe { hashes: [...] } → { have: [...], need: [...] }
 Drag in 500 files where 480 are known and only 20 transfer. Re-importing a library
 completes in seconds.
 
-**Resumable chunked upload is mandatory.** A 2 GB STEP over a corporate VPN as one POST
+**Resumable chunked upload is mandatory.** A 2 GB STL or pack over a VPN as one POST
 will fail, and it will fail at 90%. Chunk-with-offset or tus. The server assembles and
 **verifies the assembled BLAKE3 against the client's claim** before committing — never
 trust the client hash, it is the dedup key and a wrong one silently corrupts another
@@ -859,8 +903,8 @@ bundle verifiable rather than a folder of mystery files.
 - **Import:**
   - It validates the whole archive (§5.4) before queuing anything.
   - It then replays each part's revisions through ingest, oldest first, each written into the inbox at
-    `imports/bundles/<source path>` and indexed from there — so the older ones end as rows, marked no
-    longer on disk, and the newest as the file.
+    `imports/<person>/bundles/<source path>` (per person since A38) and indexed from there — so the
+    older ones end as rows, marked no longer on disk, and the newest as the file.
   - Labels, parents, origins and hashes survive. `created_at` becomes the import time.
   - A part the import creates also arrives with its number, its tags and its sources, the licence
     among them (`634df2c`). A part the library already holds keeps what was typed here instead: the
@@ -901,5 +945,88 @@ The rules, as built (design: `docs/superpowers/specs/2026-09-14-phase-4-slice-1-
 
 ## 7. Sharing
 
-Removed on 2026-10-16 (S3, the owner's decision). Migration `0056` dropped the ten tables `0037`–`0046`
-and `0052` made for it; no core table carried a column of its own for it. `docs/ROADMAP.md` has what it was.
+**Between installations: removed** on 2026-10-16 (S3, the owner's decision). Migration `0056` dropped
+the ten tables `0037`–`0046` and `0052` made for it; no core table carried a column of its own for it.
+`docs/ROADMAP.md` has what it was.
+
+**Between people on one install: since A4** (owner, 2026-10-17). A part's owner shares it with chosen
+people (`part_share`) or with everybody on the install (`part.shared_with_everyone`). A share lets a
+person look at the part and download it; only its owner changes it. §8 has the tables and the check.
+
+## 8. Accounts, ownership and what a library holds
+
+Several people use one install (A1, owner 2026-10-17). The first account is made by the setup wizard
+and is the admin; the admin makes the rest. Every rule below is checked by the API.
+
+```sql
+app_user(                                     -- 0063
+  id uuid PRIMARY KEY,
+  username text NOT NULL UNIQUE,              -- case-folded; CHECK '^[a-z0-9][a-z0-9._-]{0,39}$'
+  display_name text,                          -- 1–80 characters once trimmed, or NULL
+  password_hash text NOT NULL,                -- an argon2id PHC string
+  is_admin boolean NOT NULL DEFAULT false,
+  fetch_details boolean NOT NULL DEFAULT false,  -- the Import dialog's starting answer (0064)
+  created_at timestamptz NOT NULL
+);
+
+session(                                      -- 0063
+  token_hash bytea PRIMARY KEY,               -- BLAKE3 of the cookie's token, 32 bytes; never the token
+  user_id uuid NOT NULL REFERENCES app_user ON DELETE CASCADE,
+  created_at timestamptz, last_seen_at timestamptz, expires_at timestamptz NOT NULL
+);
+
+instance_setting(key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz);   -- 0063
+
+library.owner_id, part.owner_id  uuid REFERENCES app_user   -- 0063, indexed in 0065
+
+part_share(                                   -- 0066
+  part_id uuid NOT NULL REFERENCES part ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES app_user ON DELETE CASCADE,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (part_id, user_id)
+);
+part.shared_with_everyone boolean NOT NULL DEFAULT false   -- 0066; partial index where true
+part.on_wall boolean NOT NULL DEFAULT true                 -- 0069
+
+library_source(                               -- 0064
+  id uuid PRIMARY KEY,
+  library_id uuid NOT NULL REFERENCES library ON DELETE CASCADE,
+  path text NOT NULL,                         -- under the models folder; '' is the whole of it
+  kind text NOT NULL,                         -- file | folder
+  page_url text,                              -- the model's page, when the person gave one
+  fetch_details boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL,
+  UNIQUE (library_id, path)
+);
+library_source_image(source_id, position, image_webp bytea, PRIMARY KEY (source_id, position))  -- 0064
+```
+
+- **A session** is a random token in an HttpOnly, `SameSite=Strict` cookie, and the table keeps only
+  its BLAKE3 hash, so a copy of the table signs nobody in. It lasts 30 days unused and slides while in
+  use. Until the first account exists every guarded route answers 409 `setup_required`, and the wizard
+  asks for the setup code the server logged when it started.
+- **Who owns what** (A3). A library and a part belong to their `owner_id`; a part takes its library's
+  owner when it is ingested. The column is NULL only on rows from before accounts, until the wizard's
+  account claims every row that exists. A library's name and slug are unique per owner (`0065`), so two
+  people may each have a "Prints". Site keys are each person's: `site_key` is keyed `(user_id, site)`
+  since `0065`, which also dropped `0060`'s single `profile` row.
+- **The check** is `auth::scope` (`crates/lapidary-api/src/auth.rs`), once per request, before the
+  handler: a library or category must be the person's; a part, or a revision of one, must be theirs to
+  change it, and theirs or shared with them to read it. Somebody else's is the same 404 an unknown id
+  gets; a shared part somebody tries to change is a 403, because they can already see it. An id that is
+  not a plain uuid is a 404 (A38). A blob is served only when its hash is reachable from a part the
+  person may read (§2.3).
+- **The sign-in wall** (A28) shows the pictures of parts shared with everyone and `on_wall`. A part's
+  owner turns that off on the part page; `instance_setting` `sign_in_wall` turns off the whole wall.
+- **Deleting an account** (A4) gives its libraries and parts to the admin who deletes it — a library
+  whose name that admin already uses gets the old owner's name beside it — and drops its sessions, site
+  keys and the shares made with it. A new account is refused while an `uploads/`, `imports/` or
+  `_removed/` folder of the same name, left by a deleted account, is still in the models folder.
+- **What a library holds** (A2). One `library_source` row per file or folder a person added from the
+  Import browser; `library_source_image` holds the pictures they chose while adding, given to every part
+  found under it. A scan walks the sources, and a part found takes its pictures and its page's details
+  from the most specific source covering its path; an upload or an import has none. Removing a source
+  removes rows, never files (§1.6).
+- **`instance_setting`** holds what the wizard and Settings change at runtime — the port, the models
+  folder, Lapidary's own folder, how many imports run at once, the wall — and `deploy/.env` wins where
+  it sets the same thing.

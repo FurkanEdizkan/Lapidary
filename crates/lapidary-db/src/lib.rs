@@ -454,10 +454,11 @@ pub const INTERACTIVE: Ceiling = Ceiling {
 ///
 /// Ten minutes and two minutes are not budgets — a worker statement anywhere near either is
 /// already wrong. They are there so a runaway one cannot pin a connection for the life of the
-/// process. Both are far above the two places the worker legitimately holds a lock across slow
-/// work: `PgStorageMigration::claim_hash` holds an advisory lock across a file copy (and takes it
-/// with `pg_try_advisory_xact_lock`, so it never waits), and a revision holds its part row across
-/// `write_manifest`.
+/// process. They were sized above the two places the worker used to hold a lock across file
+/// work — an advisory lock across a store migration's file copy, and a revision's part row across
+/// its `metadata.json` write — and both went with the store in M4 (`0caa67d`). A revision still
+/// takes its part row `FOR UPDATE` (`PgRevisions::record_revision`), but only across its own
+/// statements.
 pub const BACKGROUND: Ceiling = Ceiling {
     statement: std::time::Duration::from_secs(600),
     lock: std::time::Duration::from_secs(120),

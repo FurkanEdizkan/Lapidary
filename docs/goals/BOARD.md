@@ -24,9 +24,9 @@ Status: `open` → `claimed (lane n)` → `ready` → `merged <sha>`.
 | [L3](L3.md) | Mass and materials leftovers | 3 | Rust + web | B0, G2 | `lapidary-api/src/densities.rs`, the part page's mass section, `repo.rs` (wave 3 only), a re-derive path in `lapidary-ingest` | 0051 | merged `3866a62` | `fix/mass-and-materials` |
 | [L4](L4.md) | A query that gave up stops running | 3 | Rust (small) | G4 | `lapidary-db/src/lib.rs`'s pool (`statement_timeout`, `lock_timeout`) | — | merged `fd5c7dd` | `fix/statement-timeouts` |
 | [P3](P3.md) | Tags as places | 3 | web | W0 | `web/src/routes/tags*.tsx`, the tags read, `tags` strings block | — | merged `bd362e4` | `feat/tag-browse` |
-| [P1](P1.md) | Creator releases and packs (A10 opens uploaded zip and 7z; scanned and link-imported archives stay P1's) | 4 | Rust (ingest) | G2, L3 | `lapidary-ingest/src/import.rs`, `lapidary-targets/src/bundle.rs`, the release rows | 0053 | open | `feat/release-import` |
-| [P2](P2.md) | Browse by creator | 4 | Rust + web | W0, P1 | the creator read and facet, `web/src/routes/creators*.tsx`, `creators` strings block | — | open | `feat/creator-browse` |
-| [P4](P4.md) | The explore landing | 5 | web | G3, G4, G5, P2, P3 | `web/src/routes/explore.tsx`, `explore` strings block | — | open | `feat/explore-landing` |
+| [P1](P1.md) | ~~Creator releases and packs~~ — rewritten 2026-12-01 as tar packs and link-import archives; its row is in "Local, safe, yours" below | 4 | Rust (ingest) | — | — | ~~0053~~ released, stays a gap | rewritten | — |
+| [P2](P2.md) | Browse by creator | 4 | Rust + web | W0, P1 | — | — | superseded by C1, C2 (2026-12-01) | — |
+| [P4](P4.md) | The explore landing | 5 | web | G3, G4, G5, P2, P3 | — | — | superseded by H5 (2026-12-01) | — |
 | [R1](R1.md) | The card shows a picture; the viewer loads the original | 4 | web (+ one db read) | — | the page query's card picture, `Card.tsx`, `Viewer.tsx`, the engine half of the frontend | — | merged `c96a5a1` | `feat/picture-first` |
 | [R2](R2.md) | OCCT out, STEP and IGES refused by name | 4 | Rust + deploy | — | `sidecar/`, `lapidary-cad/src/occt.rs`, `deploy/Containerfile`, `xtask/src/{verify,deploy}.rs`, `kernel_for` | — | merged `43e7932` | `chore/remove-occt` |
 | [R3](R3.md) | Production stops, and similarity goes with it | 4 | Rust | R1, R2 | `DerivativeKind`, the four producers, `shapes.rs`/`likeness.rs` and their api | 0054 | merged `76eec33` | `chore/stop-rendering` |
@@ -86,7 +86,8 @@ them into `docs/ROADMAP.md` with the first merge.
 | [F3](F3.md) | Import from a creator link (Printables, Thingiverse, MyMiniFactory) | 7 | Rust + web | S1, S4 | `fetch.rs`'s new home, the link-import job and route, the paste-a-link field, the settings page for site keys, the triangle cap | 0059 | merged `9de07b8` | `feat/link-import` |
 
 **P1** (creator packs) follows F3 and keeps its own row above; its G2 and L3 dependencies are both merged.
-**P2 and P4** wait for the owner. **S1 and S2 are disjoint** and may run at once; everything after is sequential
+**P2 and P4** wait for the owner. *(2026-12-01: the owner rewrote P1 and replaced P2 and P4 — see "Local, safe,
+yours" below.)* **S1 and S2 are disjoint** and may run at once; everything after is sequential
 through `repo.rs` and `lib.rs`'s route list.
 
 **Migration numbers:** 0056 S3 · 0057 S4 · 0058 F1 · 0059 F3. · 0067 A13 · 0068 A15.
@@ -161,78 +162,92 @@ is [`ACCOUNTS.md`](ACCOUNTS.md).
 
 **Migration numbers:** 0063 A1 · 0064 A2 · 0065 A3 · 0066 A4.
 
+## Local, safe, yours (planned 2026-12-01)
+
+Owner, 2026-12-01: "Our goal is to have a local deployable and configurable self-hosted asset management tool first;
+we want local users and protection of our files first; goals can be updated accordingly." The same day's read of the
+code and docs found a member landing on a library that is not theirs, four ways a file's bytes can still be lost,
+no backup or restore, half the configuration invisible, no creator anywhere, and about forty stale statements in the
+docs. Decided in the same planning round: every ingest fills a metadata set and creators are one unified, searchable
+record (C1, C2 — replacing P2); the explore landing becomes the dashboard's default layout (H5 — replacing P4); P1 is
+rewritten small (tar packs, link-import archives kept as packs).
+
+Defaults the owner approved with the plan: creators are **per person**, like parts (A3); a missing creator is
+**shown, never blocking**; a filesystem that can neither hard-link nor rename without replacing makes Lapidary
+**refuse to write** rather than risk an overwrite; a restore takes a **safety backup first**; a downloaded pack caps
+at **4 GiB**.
+
+| Id | Goal | Wave | Kind | Depends on | Owns | Migrations | Status | Branch |
+|---|---|---|---|---|---|---|---|---|
+| [D1](D1.md) | Docs and board tell the truth | 19 | lead, docs | — | `docs/`, README, PRODUCT, CLAUDE.md, DESIGN.md, `.design-sync/`, false code comments | — | ready | `docs/local-safe-yours` |
+| [H1](H1.md) | A member lands in their own library | 20 | Rust (small) + web | — | `SessionUser.home_library`, `PgAccounts::home_library`, `web/src/lib/session.ts`, the `DEFAULT_LIBRARY_ID` fallbacks, the rig's `member` flow | — | open | `fix/member-home-library` |
+| [H2](H2.md) | Files are never overwritten or lost | 20 | Rust | — | `lapidary-storage/src/lib.rs` placement, `InboxWriter`, `recount`/`reap` in `repo.rs`, the ingest router and `Role`, the parse budget, `Sites::download_to`, bundle open | — | open | `fix/never-over-a-file` |
+| [H3](H3.md) | Backup, restore and upgrade for a local install | 21 | deploy + Rust (small) | — | `install.sh` subcommands, `lapidary-server paths`, `stack.sh roundtrip`, README's backup section | — | open | `feat/backup-restore` |
+| [C1](C1.md) | Ingest metadata and the unified creator | 21 | Rust + web | H2 | `creator`, `creator_alias`, `part.creator_*`, the search expression, `PgCreators`, the ingest paths' creator, the part page's creator, `creator` strings block | 0071 | open | `feat/creators` |
+| [H4](H4.md) | Configuration you can see, and the deploy gate | 22 | Rust (small) + web + CI | H3 | `bin/lapidary-server/src/install.rs`, Settings › Server's install list, `deploy/` comments, `ci.yml`'s check step | — | open | `feat/install-settings` |
+| [H5](H5.md) | A dashboard per person, with a default layout | 22 | Rust + web | H1 | `app_user.dashboard`, `/api/dashboard/layout`, the `random` and `categories` widgets, `defaultLayout`, `web/src/lib/dashboard.ts` storage | 0072 | open | `feat/dashboard-per-person` |
+| [C2](C2.md) | Browse by creator | 23 | Rust + web | C1, H5 | the creator filter and facet in `repo.rs`, `/api/creators`, `routes/creators*.tsx`, `creators` strings block, `FacetKind::Creator` | — | open | `feat/creator-browse` |
+| [P1](P1.md) | Tar packs, and link-import archives kept as packs | 23 | Rust | H2, after C1 | `core/src/part.rs` pack formats, `archive::contents` tar, `link.rs`'s archive path, the tar fixtures | — | open | `feat/tar-packs` |
+
+**Order:** D1 first (the lanes read the docs) → **H2 ∥ H1** → **C1 ∥ H3** → **H5 ∥ H4** → **C2 ∥ P1**. Each pair has
+at most two Rust goals. `repo.rs` passes H2 → C1 → H5 → C2; `crates/lapidary-api/src/lib.rs`'s router H2 → C1 → C2;
+`link.rs` H2 → C1 → P1; `bin/lapidary-server/src/main.rs` H2 → H3 → H4.
+
+**Migration numbers:** 0071 C1 · 0072 H5. **0050 and 0053 stay gaps** — 0053 was reserved for the old P1 and never
+written; filling it now would apply after 0070 on deployed databases and before 0054 on fresh ones. If H5 is ready
+before C1 merges, the lead swaps the two numbers at merge.
+
+**Done when (the wave):** a member signs in to their own library and their own dashboard; no test can make Lapidary
+write over a file; a backup restores on a fresh stack with the same parts, pictures and downloads; an admin can see
+how the install is configured; a part's creator is recorded at ingest, searchable and browsable; every archive in the
+corpus is visible.
+
 ## Backlog — recorded, not scheduled
 
-Each is a candidate goal for a later board; the source is `docs/ROADMAP.md` or a `ponytail:` comment.
+Each is a candidate goal for a later board; the source is `docs/ROADMAP.md`, a `ponytail:` comment, or the
+2026-12-01 read. Re-pointed to current lines on 2026-12-01; bullets about removed code (peer sharing, near-duplicates,
+OCCT, `bin/lapidary`, quarantine, `write_manifest`, `measure.ts`) were dropped, and those H2 and H4 close are listed
+under them instead.
 
-- **Ingest and storage races:** the `renameat2(RENAME_NOREPLACE)` fallback (`lapidary-storage/src/lib.rs:216`); a lock
-  across the adopting and reaping jobs (`lapidary-ingest/src/handler.rs:1230`); `write_manifest` doing blocking I/O
-  while the part row is held; a file whose 12-digit and whole-hash names are both quarantined failing transiently.
-- **Bundles:** streaming import through a temporary file (`lapidary-ingest/src/import.rs:261`); ZIP64 past 4 GiB
-  (`lapidary-targets/src/bundle.rs:21`); an import's `created_at` and a hobby import's revision count.
-- **Performance:** a facet rollup table (`repo.rs:1735`); an expression index per custom number field (`repo.rs:302`);
-  one jsonb insert when replacing a catalogue (`mirror.rs:360`); a stale-derivative rebuild trickled rather than
-  queued at once (`jobs.rs:377`).
-- **Sharing:** choosing several parts to pull at once; part names from the manifest; a controlled destination taking
-  a sharer's revisions; a grant or a new share waking the other side's peer role (deferred three times); progress
-  moving a file at a time.
-- **From T1's two clean runs (2026-09-26), one line each.** `Permission denied (os error 13)` names the file and the
-  errno but not what to do, which is half the error rule. `scripts/e2e/check.sh` is not wired into any gate: its **83**
-  assertions over three shell files and two `.mjs` files ran by hand on every commit, and wiring it in is **not** a one-liner, because `docker compose config` is
-  among them and CI has no docker — it needs a CI-safe subset first. `stack.sh up` takes the compile lock and compiles
-  nothing, so it queued behind four `cargo test --workspace` runs, each wait longer than the 7 s of work. The
-  `/duplicates` queue uses the left ~800 px of a 1440 viewport while wrapping long path headings onto three lines inside
-  that column. A 1,000-part sweep is `CORPUS_SLICE=1000` away, and the backlog's UI-sweep row is now cheap.
-- **Five handlers log a database error outside the `internal_error` family** (`tags`, `filters`, `part_number`,
-  `moves`'s rename, `blob`'s reachability sweep) and so still log a *cancelled* statement at error rather than warn —
-  over-loud, never silent, and documented where it happens (`error.rs`'s `log_db_error`). L4 offered to wire `tags`
-  alone; doing one of five would be less consistent than doing none. Wants one pass over all five.
-- **A shared library's page has no pictures** (R4, 2026-10-04): `PgShares::catalogue` and `::thumbnail` read
-  `kind = 'thumbnail'`, and `0055` deleted every such row. Nothing breaks — the part is listed with
-  `thumbnail: false` and the route 404s — but **sharing should mirror `part_image`** for a remote catalogue to be
-  worth browsing. New work, not a regression.
-- **A blob a picture references can be quarantined by a future caller** (R4, 2026-10-04): `recount` and `reap` count
-  `file` and `derivative` only, while `part_image.blake3` also references `blob`. Unreachable today; if it is ever
-  reached, the reaper's foreign-key refusal rolls back **the whole hourly sweep, every hour, for ever**. Whoever adds a
-  remove-a-picture route or widens `purge`'s doomed set meets it first.
-- **Nothing writes a tag but a person and a bundle import** (P3, 2026-09-27): no migration seeds one, ingest reads none
-  off a file, the rig writes none — so `/tags` is empty on any library nobody has hand-tagged, and the discovery half
-  has nothing to discover until P1 carries tags in with a release. **A product decision for the owner**, and it shapes
-  P1: tags from a pack's own structure, from folder names at ingest, or only ever typed.
-- **Choosing a tag unmounts the grid** (P3, 2026-09-27): `/` and `/tags/{tag}` are two routes, so a bulk selection in
-  progress and a scan the page started are lost when somebody picks a tag from the facet panel. A batch in the URL
-  survives. Wants the selection lifted out of the component's local state.
-- **A phone-width screenshot taken with `--window-size` is not one** (P3, confirmed by the lead 2026-09-28): headless
-  Chrome floors its window at 500 CSS px, so `--window-size=390` renders at 500 and scales the image down — the file is
-  390 wide and the page never was. `Emulation.setDeviceMetricsOverride` is the only way, and `scripts/e2e/cdp.mjs`'s
-  `session()` already sets it. G5's `dashboard-390.png` was taken the wrong way, so **the dashboard's phone layout is
-  unverified** and wants one capture through the rig at the next stack run.
-- **A permanently-failing file is re-attempted by every scan** (the close's run, 2026-09-27): one corrupt STL in the
-  corpus produced six `failed` job rows across three scans, because nothing records that this path at this hash has
-  already been refused for good. The dashboard's "N failed" therefore climbs with every scan of a library that holds one.
-  A `skipped`-like outcome keyed on (path, hash) would settle it; a corrected re-export must still be picked up.
-- **From L1's three-installation run (2026-09-27), one line each.** `folders_in_common` never counts the owner of a
-  folder this installation holds (`lapidary-db/src/sharing.rs`, `peer_columns!`), so every sharer reads zero — the page
-  no longer shows the contradiction, the number is still wrong. A peer introduced but **not yet accepted by the other
-  side reports a rejection** ("it has not added this installation's device id") for what is a normal transient step. A
-  peer introduced by name shows "No name given yet" until a hello succeeds. "In your library" is dead text where sibling
-  cards have a button — it wants a part id on `MirroredPart`. `/sharing` is `max-w-3xl`, so the right 45% of a 1440
-  viewport is empty, the same shape filed for `/duplicates`. **WCAG 2.5.3 on this page's older controls:** `removeLabel`
-  is "Stop sharing with Ayşe" on a button reading **Remove**, `grantLabel` is "Let Burak pull Terrain" on one reading
-  **Let them pull** — one string each.
-- **A decision cannot be taken back from any screen (G6, 2026-09-26).** `DELETE /api/parts/{id}/links/{other}` undoes
-  a `variant` or `distinct`, and nothing offers it: the queue lists undecided pairs only, so a pair leaves it and never
-  reappears. Wants either a "decided about" list per library or an undo on the row before it disappears. Also from the
-  same goal: no paging on the duplicates queue (the wire carries no cursor), and no bulk fold — a group of eleven copies
-  is ten presses, and `bulk.ts` is the shape to follow.
-- **Accessibility, found by T1's rig (2026-09-26):** `ScanProgress`'s half is **done** — G6 gave the progress line
-  `role="status"` and its unknown-batch sentence `role="alert"`. What remains: several regions label themselves with
-  `useId()` for `aria-labelledby` — saved filters, the quick-look pane, every `Dialog` title, `FirstRun` — so they are reachable only
-  by heading text, which every future harness pays for.
-- **Web:** lossy WebP at about q85 (`images.rs:184`); per-triangle face ids for measurement snapping
-  (`web/src/lib/measure.ts:97`); the 1,000-part UI sweep and GPU frame times; category re-parenting.
-- **Other:** the `notify` watcher for `lapidary folder` (`bin/lapidary/src/folder.rs:18`); a cached OCCT layer for the
-  worker image; building `api` and `peer` as one image.
+- **Search and grid.** No hit count: `PartsPage` carries no total (`crates/lapidary-api/src/parts.rs:133`), the "50 of
+  405" line open since A21. Search does not cover a source's title or description, category names, custom-field text
+  or what is inside a pack (C1 adds the creator). One value per facet, no OR or multi-tag filter, no bulk tagging, no
+  tag rename or merge (`dragon` and `Dragon` are two tags). Shared-with-me stops at 500 with no paging or notice
+  (`crates/lapidary-api/src/people.rs:296`).
+- **Choosing a tag unmounts the grid** (P3, 2026-09-27): `/` and `/tags/{tag}` are two routes, so a selection in
+  progress is lost; it wants the selection lifted out of `routes/index.tsx`'s local state. Check it in a browser first.
+- **Categories:** re-parenting is refused for a reason M4 removed — the categories were directories
+  (`crates/lapidary-api/src/folders.rs:201-215`); `PgFolders::reparent` exists.
+- **Tags at ingest — the owner's call:** link import writes a page's tags (F3, A15); a scan writes none. Tags from
+  folder names would duplicate the category tree, which folder names already build.
+- **Performance:** a facet rollup table (`crates/lapidary-db/src/repo.rs:1573`); an expression index per custom number
+  field (`repo.rs:267`); a stale-export rebuild trickled rather than queued at once (`crates/lapidary-db/src/jobs.rs:301`);
+  failed jobs have no partial index (`crates/lapidary-db/src/dashboard.rs:29`); the sign-in wall's `ORDER BY random()`
+  reads every shared part (`crates/lapidary-db/src/wall.rs:42`).
+- **Ingest:** the parse budget is a fixed 1536 MiB while the CPU ceiling is a setting
+  (`crates/lapidary-ingest/src/handler.rs:151`); a 3MF whose parts use different units is refused
+  (`crates/lapidary-cad/src/tmf.rs:425`); a permanently failing file keeps one failure row (A33) but is parsed again
+  by every scan — a `refused` outcome keyed on (path, hash) would settle it.
+- **Bundles:** ZIP64 past 4 GiB (`crates/lapidary-targets/src/bundle.rs:21`); an import's `created_at` becomes the
+  import time.
+- **The stable file link needs a signed-in browser since A1** — the per-link download token is the recorded follow-up
+  (`docs/goals/ACCOUNTS.md`).
+- **Five handlers log a cancelled statement at error** rather than warn, outside `log_db_error`:
+  `crates/lapidary-api/src/tags.rs:166,306`, `part_number.rs:52`, `jobs.rs:105` and `blob.rs:116,126`
+  (`error.rs` names them). Wants one pass over all five.
+- **Dashboard:** a key stopped by `statement_timeout` can outlive its request (`crates/lapidary-api/src/dashboard.rs:215`);
+  a library made after the page opened is heard only after the event stream reconnects (`events.rs:218`); the phone
+  layout is unverified — G5's 390px screenshot was taken with `--window-size`, which headless Chrome floors at 500;
+  take it through `scripts/e2e/cdp.mjs`'s `session()`.
+- **Accessibility:** regions labelled only through `useId()` ids — `Dialog`, `QuickLook`, `FirstRun`,
+  `routes/index.tsx:1313` — are reachable only by heading text.
+- **Web:** pictures stored lossless (`crates/lapidary-storage/src/images.rs:173`); the 1,000-part UI sweep
+  (`CORPUS_SLICE=1000`) and GPU frame times.
+- **Release:** image signing, SBOM and `cargo vendor` (ARCHITECTURE's supply-chain policy), the Tauri app, the Turkish
+  locale, an audit log and roles beyond admin and member, the AGPL source link in the UI.
+
+Closed by this wave when it merges: the `renameat2` fallback, the picture-blob reap trap, the bundle and link-import
+reads held in memory (H2); `scripts/e2e/check.sh` in no gate (H4).
 
 ## Phase 7 — build graph (outline only)
 
