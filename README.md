@@ -23,8 +23,9 @@ own picture, or names its format when nobody has given it one. Your folders are 
 where they are — nothing is copied, renamed or written beside your files — and a part's
 category is the library's own grouping, which you can create and drag models between. Full
 text and part-number search, format and category facets, saved filters, a quick-look panel,
-a file history for every part, and a dashboard. Removing a part is reversible; purging it is a
-separate, explicit action.
+a file history for every part, and a dashboard. Removing a part takes it out of the library at
+once, with no restore in the app, and moves its model file into `_removed/` in the models folder
+rather than deleting it.
 
 **The pivot of 2026-10-03 is the thing to know before reading anything older.** Lapidary is
 a visual library: pictures and search, downloads, and a 3D view only when somebody presses
@@ -44,15 +45,19 @@ moment and predates it.
   faceted filters, saved filters.
 - **Inspect** — the part's figures (bounding box, volume, surface area, triangle count),
   every one read from the mesh and so labelled approximate, always. **View in 3D** loads the
-  original file in the browser; there is no measuring here, because measuring a mesh against
-  entities that were never placed would be a number that lies.
-- **Version** — a changed file becomes the part's next revision, and every earlier file stays
-  downloadable from its history.
+  original file in the browser, with a grid, the part's box and the distance between two points
+  picked on the drawn triangles (A12). Those readings are the mesh's too, and carry the same ≈.
+  There is nothing to snap to: the CAD entities that made exact measuring possible went with the
+  pivot.
+- **Version** — a changed file becomes the part's next revision. Every earlier revision keeps its
+  figures and its hash; one whose file was saved over in place has no bytes left on disk, and its
+  download says so (`410`) rather than serving anything else.
 - **Route** — automatic format negotiation. A slicer gets the part's own file when it
   already reads it, and a `*.lapidary.*` export written from its mesh when it does not.
   Nothing is silently converted.
-- **Plan** — a node-based board for authoring manufacturing process graphs, and a
-  mobile-shaped guide view that answers "what do I make next".
+- **Plan** *(not built — Phase 7 of `docs/ROADMAP.md`, not started)* — a node-based board for
+  authoring manufacturing process graphs, and a mobile-shaped guide view that answers "what do
+  I make next".
 
 ## Running it
 

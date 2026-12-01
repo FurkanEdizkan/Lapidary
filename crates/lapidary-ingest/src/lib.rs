@@ -11,11 +11,13 @@
 //! what lets `xtask/src/layers.rs`'s `FORBIDDEN_PAIRS` forbid `lapidary-api ->
 //! lapidary-cad` again, unconditionally, while this crate depends on it freely.
 //!
-//! `bin/lapidary-server` links this crate only behind its `worker` Cargo feature
-//! (see that crate's `Cargo.toml` for why that feature now does double duty), and only
-//! merges its router into the worker process's router when `LAPIDARY_ROLE=worker` — the
-//! `api` image is built without the feature, so it does not link `lapidary-cad`, this
-//! crate, or anything reachable through either.
+//! Since S1 (2026-10-16) there is one process and no `worker` Cargo feature or
+//! `LAPIDARY_ROLE`: `bin/lapidary-server` links this crate unconditionally and runs its job
+//! loop in the same process as the API, and since R2 `lapidary-cad` is mesh parsers, one
+//! measurer and two export writers, with no kernel. The crate boundary still stands,
+//! because `FORBIDDEN_PAIRS` still keeps the open path (`lapidary-api`) off `lapidary-cad`.
+//! The server serves the scan from `lapidary-api`'s own route; [`router`] here is mounted
+//! by this crate's tests only.
 //!
 //! No `Role` type here, and (per `docs/ARCHITECTURE.md`) no dependency on `lapidary-api`
 //! either: this crate has exactly one router, always fully mounted, and the caller
@@ -51,7 +53,8 @@ pub struct AppState {
 
 /// Build the ingest router. Always mounts `/api/libraries/{id}/scan` — there is no
 /// internal role gate to bypass, because mounting this router at all is the caller's
-/// decision. `bin/lapidary-server` merges it into the worker process's router only.
+/// decision. Since S1 nothing in `bin/lapidary-server` merges it: the one process serves
+/// the scan from `lapidary-api`, and this router is mounted by `tests/scan.rs`.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/libraries/{id}/scan", post(scan::scan))
