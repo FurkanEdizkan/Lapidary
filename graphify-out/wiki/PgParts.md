@@ -1,61 +1,86 @@
 # PgParts
 
-> God node · 105 connections · `crates/lapidary-db/src/repo.rs`
+> God node · 219 connections · `crates/lapidary-db/src/repo.rs`
 
-**Community:** [[Part Repository and Derivatives]]
+**Community:** [Part Repository Tests](Part_Repository_Tests.md)
 
 ## Connections by Relation
 
-### calls
-- [[original()]] `INFERRED`
-- [[seed()]] `INFERRED`
-- [[move_part()]] `INFERRED`
-- [[.index()]] `INFERRED`
-- [[destination()]] `INFERRED`
-- [[set_library()]] `INFERRED`
-- [[retire()]] `INFERRED`
-- [[store()]] `INFERRED`
-- [[page()]] `INFERRED`
-- [[.model_dir_for()]] `INFERRED`
-- [[.derive_one()]] `INFERRED`
-- [[by_hash()]] `INFERRED`
-- [[create_library()]] `INFERRED`
-- [[seed_at_path()]] `INFERRED`
-- [[get_library()]] `INFERRED`
-- [[part_thumbnail()]] `INFERRED`
-- [[library_thumbnails()]] `INFERRED`
-- [[set_framing()]] `INFERRED`
-- [[linking_onto_a_rungs_blob_records_the_level_of_the_file_it_wrote()]] `INFERRED`
-- [[history()]] `INFERRED`
-
 ### contains
-- [[repo.rs]] `EXTRACTED`
+- src/repo.rs `EXTRACTED`
 
 ### implements
-- [[PartRepository]] `EXTRACTED`
+- PartRepository `EXTRACTED`
+
+### imports_from
+- tests/handler.rs `EXTRACTED`
+- lapidary-db/src/lib.rs `EXTRACTED`
+- tests/repo.rs `EXTRACTED`
+- src/download.rs `EXTRACTED`
+- tests/download.rs `EXTRACTED`
+- lapidary-ingest/src/handler.rs `EXTRACTED`
+- tests/dashboard.rs `EXTRACTED`
+- lapidary-api/src/dashboard.rs `EXTRACTED`
+- src/upload.rs `EXTRACTED`
+- src/parts.rs `EXTRACTED`
+- lapidary-ingest/src/scan.rs `EXTRACTED`
+- lapidary-api/src/tags.rs `EXTRACTED`
+- lapidary-api/src/images.rs `EXTRACTED`
+- src/site_settings.rs `EXTRACTED`
+- src/added.rs `EXTRACTED`
+- tests/bundle.rs `EXTRACTED`
+- people.rs `EXTRACTED`
+- src/link.rs `EXTRACTED`
+- lapidary-api/src/derive.rs `EXTRACTED`
+- lapidary-api/tests/revisions.rs `EXTRACTED`
+- *…and 20 more `imports_from` connection(s) not listed (lowest-degree first to go)*
 
 ### method
-- [[.search()]] `EXTRACTED`
-- [[.detail()]] `EXTRACTED`
-- [[.page()]] `EXTRACTED`
-- [[.move_to_folder()]] `EXTRACTED`
-- [[.name_taken_in_folder()]] `EXTRACTED`
-- [[.revision_source()]] `EXTRACTED`
-- [[.revisions_missing()]] `EXTRACTED`
-- [[.storage_totals()]] `EXTRACTED`
-- [[.add_part_image()]] `EXTRACTED`
-- [[.add_part_source()]] `EXTRACTED`
-- [[.latest_revision()]] `EXTRACTED`
-- [[.library_of()]] `EXTRACTED`
-- [[.library_slug()]] `EXTRACTED`
-- [[.move_source()]] `EXTRACTED`
-- [[.moves()]] `EXTRACTED`
-- [[.part_images()]] `EXTRACTED`
-- [[.part_sources()]] `EXTRACTED`
-- [[.purge()]] `EXTRACTED`
-- [[.set_image_framing()]] `EXTRACTED`
-- [[.source_for_download()]] `EXTRACTED`
+- .facets() `EXTRACTED`
+- .insert_part_image() `EXTRACTED`
+- .detail() `EXTRACTED`
+- .derivative_hash() `EXTRACTED`
+- .exports_for_blob() `EXTRACTED`
+- .bundle_parts() `EXTRACTED`
+- .format_facet() `EXTRACTED`
+- .material_facet() `EXTRACTED`
+- .tag_facet() `EXTRACTED`
+- .choice_facet() `EXTRACTED`
+- .revision_source() `EXTRACTED`
+- .free_render_cache() `EXTRACTED`
+- .page() `EXTRACTED`
+- .add_part_image() `EXTRACTED`
+- .adopt_part_image() `EXTRACTED`
+- .add_page_image() `EXTRACTED`
+- .create_library_for() `EXTRACTED`
+- .part_access() `EXTRACTED`
+- .delete() `EXTRACTED`
+- .source_for_download() `EXTRACTED`
+- *…and 34 more `method` connection(s) not listed (lowest-degree first to go)*
+
+### references
+- .index_body() `INFERRED`
+- seed() `INFERRED`
+- original() `INFERRED`
+- create() `INFERRED`
+- describe() `INFERRED`
+- import() `INFERRED`
+- corpus() `INFERRED`
+- value_of() `INFERRED`
+- move_part() `INFERRED`
+- grid_rows() `INFERRED`
+- seed_at_path() `INFERRED`
+- plan_bundle() `INFERRED`
+- serve_built() `INFERRED`
+- instance_storage() `INFERRED`
+- .import_part() `INFERRED`
+- .scan_directory() `INFERRED`
+- by_hash() `INFERRED`
+- one_facet() `INFERRED`
+- create_library() `INFERRED`
+- facets() `INFERRED`
+- *…and 103 more `references` connection(s) not listed (lowest-degree first to go)*
 
 ---
 
-*Part of the graphify knowledge wiki. See [[index]] to navigate.*
+*Part of the graphify knowledge wiki. See [index](index.md) to navigate.*

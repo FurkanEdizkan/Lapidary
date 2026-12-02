@@ -1,9 +1,9 @@
 # Building with Lapidary
 
-Lapidary is a visual index for 3D part libraries: a person scans a wall of part renders, decides
+Lapidary is a visual index for 3D part libraries: a person scans a wall of part pictures, decides
 whether one fits, and hands it to the right tool. The design's name is **The Lit Bench** — a
 machinist's bench under one task lamp. The parts are lit; the bench is not. Every surface is the
-unlit surround for a rendered object: near-black ground, grey-on-grey chrome, and the only
+unlit surround for a pictured object: near-black ground, grey-on-grey chrome, and the only
 saturated colour in the room appears when something is happening.
 
 The register is quiet, precise and unhurried. Secondary text outnumbers primary text, there is no
@@ -37,7 +37,7 @@ with data, pass `seed` — query keys and the answers to find there:
 
 | Needs | Components |
 |---|---|
-| nothing | `Icon`, `Menu`, `Dialog`, `Grid`, `GridSkeleton`, `SelectionBar`, `Figure`, `MeasureBar`, `SectionBar`, `FirstRun` |
+| nothing | `Icon`, `Menu`, `Dialog`, `Grid`, `GridSkeleton`, `SelectionBar`, `Figure`, `FirstRun` |
 | a router (`DesignProviders`) | `AppFrame`, `Card`, `Crash` — and `Grid`, whose cards are `Card`s |
 | the API (`DesignProviders`, `seed` for data) | `FolderTree` (`['folders', library]`), `MovePartDialog`, `Detail`, `ShareDialog` |
 
@@ -80,7 +80,7 @@ Never a grey between these. Something that must recede further leaves the screen
 
 | Token | Name | Value | Use |
 |---|---|---|---|
-| `--color-accent` | Layout Blue | `#2cb4f5` | **only what is live right now**: focus, a valid drop target, a pressed tool, a selected card's outline, progress, a measurement's marks on a part |
+| `--color-accent` | Layout Blue | `#2cb4f5` | **only what is live right now**: focus, a valid drop target, a pressed tool, a selected card's outline, progress, the 3D view's measuring aids |
 | `--color-warn` / `--color-good` / `--color-info` / `--color-bad` | Brass / Patina / Verdigris / Oxide | `#e8b06a` / `#4f9e94` / `#8fd7d0` / `#e88a8a` | a caution, a settled good, a note, a failure — each clears 4.5:1 on a card, so it may carry text |
 
 **The Marking Dye Rule.** A screenshot at rest contains Layout Blue nowhere but the brand mark.

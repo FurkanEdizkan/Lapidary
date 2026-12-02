@@ -1,5 +1,6 @@
-//! Automatic format negotiation: slicers get 3MF/STL, CAD gets STEP, the viewer gets
-//! glTF.
+//! Automatic format negotiation: slicers get 3MF/STL, and a tool that reads only B-rep is never handed a
+//! mesh. (The viewer reads the original since R1, and STEP is refused at ingest since R2, so a STEP
+//! original no longer arrives; `Format::Step` stays so a STEP-only tool is still recognised and refused.)
 //!
 //! A [`Target`] names the formats a tool reads, and [`negotiate`] decides what it is handed: the part's
 //! original bytes when the tool reads them, else a mesh export Lapidary writes (`*.lapidary.3mf`,

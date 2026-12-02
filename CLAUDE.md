@@ -2,7 +2,7 @@
 
 Lapidary is a **visual index for 3D part libraries with a return path**. Users scan
 hundreds of parts, decide if one fits, hand it to the right external tool, and the result
-comes back versioned. Hobbyist STLs and industrial STEP assemblies, same architecture.
+comes back versioned. Hobbyist STL collections and industrial mesh libraries, same architecture.
 
 Read `docs/README.md` for the doc map. Read the relevant doc before writing code in an
 area — these encode decisions that are expensive to reverse.
@@ -14,8 +14,11 @@ area — these encode decisions that are expensive to reverse.
 > **What this product is (owner, 2026-10-03):** a **visual library** — you look through pictures, search
 > metadata, and download the file. It is not a renderer and not a CAD tool. The render pipeline, the CAD
 > kernel, measurement, the assembly tree and shape similarity were built, measured, and then deliberately
-> removed; `docs/ROADMAP.md` § "The pivot" carries the ledger and the shas. Goals **R3–R6** on
-> `docs/goals/BOARD.md` are still finishing that removal, so some of it is in flight as you read this.
+> removed; `docs/ROADMAP.md` § "The pivot" carries the ledger and the shas. Goals **R1–R6** on
+> `docs/goals/BOARD.md` carried out that removal, and all six are merged.
+>
+> **Priority (owner, 2026-12-01):** a local, deployable and configurable self-hosted asset management
+> tool first — local users and the protection of their files first. The next wave is on `docs/goals/BOARD.md`.
 
 
 - **We never edit geometry.** Editing happens in Rhino, Fusion, FreeCAD, Blender, Orca.
@@ -87,8 +90,9 @@ area — these encode decisions that are expensive to reverse.
 ## Style
 
 - Rust: `thiserror` in libraries, `anyhow` at binary edges. No `unwrap()` outside tests.
-- Errors say what broke and what to do. "Could not read this STEP file — it may use an
-  unsupported AP schema. Re-export from your CAD tool and retry." Not "parse failed (3)."
+- Errors say what broke and what to do. "Could not read this STL — the header claims 3,216
+  triangles but the file stops short. Re-export it from your CAD or slicing tool and retry." Not
+  "parse failed (3)."
 - Frontend: dark only, no light mode. Motion is mechanical — 120/180/280ms,
   `cubic-bezier(0.2, 0, 0, 1)`, transform and opacity only (and SVG `stroke-dashoffset`).
   Springs for layout only; nothing loops but the sign-in wall (the library's pictures shared with everybody,

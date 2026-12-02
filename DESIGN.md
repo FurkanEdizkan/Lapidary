@@ -231,7 +231,8 @@ other saturated values in the system.
 
 - **Layout Blue** (`#2cb4f5`): the machinist's marking dye. It marks what is *live right
   now* — a valid drop target, the focus ring, a selected card's outline, upload progress,
-  text selection and the caret, and the Wall's found tile while it drifts. It is never
+  text selection and the caret, the Wall's found tile while it drifts, and in the 3D viewer a
+  pressed tool's label and the aids it draws on the part (A12). It is never
   used for emphasis, never for a heading, and never on a resting control: Upload and Download
   stand without it.
 
@@ -283,8 +284,15 @@ without a legend. A native checkbox takes Ash as its `accent-color` (A25): a box
 by default is at rest, and setup's ticked "Import models from … links" was a solid blue square
 in a screenshot nobody had touched.
 
-**The Marked Part Rule** is retired with measuring (2026-10-03). Nothing draws on a part any
-more, so the image well has no exemption.
+**The Marked Part Rule.** Retired with measuring at the pivot (2026-10-03), and back, smaller,
+with A12 (owner, 2026-10-18). In the 3D viewer, and only there, the aids a pressed tool draws on
+the part — the grid's centre lines, the part's box, the two picked points and the line between
+them — are Layout Blue, drawn without depth so they read against any surface
+(`web/src/components/Viewer.tsx`). They live exactly as long as their tool is pressed, and "Use
+this view as the picture" leaves them out. Their readings sit in the view's corner on Machined
+Slate at 85%: every length read from the mesh with its ≈, the grid's step without one, because it
+is the spacing the grid was drawn at and not a measurement. Nothing else draws on a part, and a
+picture in a well never has a mark on it.
 
 **The Fixed Greys Rule.** Text is Quicklime, Chalk, Ash or Graphite and nothing between. A
 fifth text grey is how a hierarchy becomes a gradient nobody can parse; when something needs

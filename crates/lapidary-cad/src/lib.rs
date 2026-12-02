@@ -9,7 +9,8 @@
 //! what that costs.
 //!
 //! The open path never calls this crate. `lapidary-api` may not even link it
-//! (`cargo xtask check-layers`), because the `api` image must not carry a parser it never runs.
+//! (`FORBIDDEN_PAIRS`, `cargo xtask check-layers`), because a request must never parse a model file —
+//! only the job loop, through `lapidary-ingest`, does.
 
 mod error;
 mod measure;

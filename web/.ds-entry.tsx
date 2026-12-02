@@ -10,7 +10,7 @@
 
   Three kinds, by what they need around them:
   - nothing: `Icon`, `Menu`, `Dialog`, `Grid`, `GridSkeleton`, `SelectionBar`, `Figure`,
-    `MeasureBar`, `SectionBar`, `FirstRun`;
+    `FirstRun`;
   - a router: `AppFrame`, `Card`, `Crash` — wrap them in `DesignProviders`;
   - Lapidary's API: `FolderTree`, `MovePartDialog`, `Detail`, `ShareDialog` — they render inside
     `DesignProviders` too, and show their loading state, since a design has no server.
@@ -22,7 +22,6 @@ export { Menu } from './src/components/Menu'
 export { Dialog } from './src/components/Dialog'
 export { Grid, GridSkeleton, SelectionBar } from './src/components/Grid'
 export { Figure } from './src/components/Figure'
-export { MeasureBar, SectionBar } from './src/components/Measure'
 export { FirstRun } from './src/components/FirstRun'
 
 export { AppFrame } from './src/components/AppFrame'

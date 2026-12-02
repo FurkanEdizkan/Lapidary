@@ -1,15 +1,21 @@
-//! Where bytes are, and the three handles onto them (M4).
+//! Where bytes are, and the three handles onto them (M4, A2).
 //!
 //! A source file lives under one of three roots, and its `file` row says which
 //! (`lapidary_core::FileRoot`):
 //!
-//! - **the owner's folders** — the ingest mount. Lapidary reads them where they are and never
-//!   writes, renames or removes anything under them. [`LibraryReader`] is the only handle onto
-//!   them, and it has no method that writes: that is the type half of the rule, and the `:ro`
-//!   mount in `deploy/compose.yaml` is the backstop.
+//! - **the owner's folders** — the models folder, the ingest mount, mounted read-write since A2.
+//!   Lapidary reads a model where it is, through [`LibraryReader`], which has no method that
+//!   writes. It never edits, writes over or deletes a file the owner put there, and the only
+//!   rename is one move: a removed model's file, which [`move_to_removed`] moves into
+//!   `_removed/<owner>/` with a `rename(2)` — never an unlink. Its only other writes are new
+//!   files, through [`InboxWriter`] (below). No `:ro` mount backs this up any more;
+//!   `cargo xtask check-deploy` names the one file in `lapidary-api` allowed to use each writing
+//!   handle.
 //! - **the inbox** — where an upload, a link import or a seeded example is written once by
-//!   [`InboxWriter`], and then read like any other file. It is never under the owner's folders;
-//!   the server refuses to start if it is configured there.
+//!   [`InboxWriter`], and then read like any other file. Since A2 it is the models folder itself
+//!   unless `LAPIDARY_INBOX_DIR` says otherwise, and what it writes goes under Lapidary's own
+//!   folders there (`uploads/<owner>/`, `imports/<owner>/`, `examples/`): an upload or a file
+//!   unpacked from one never over a file already there, a re-import only over its own earlier copy.
 //! - **the store** — Lapidary's own blob root. Pictures, exports and imported bundles go here
 //!   through [`DerivativeStore`]. Source files indexed before M4 are here too, and stay where
 //!   they are: a path under the store, or `blobs/ab/cd/<hash>` zstd-compressed at the level
@@ -347,9 +353,10 @@ impl DerivativeStore {
 
 /// Read-only access to one root: the owner's folders, the inbox, or the store.
 ///
-/// **It has no method that writes, renames or removes, and must never grow one.** It is the only
-/// handle in the workspace that reaches the owner's folders, so "Lapidary never writes there" is a
-/// fact about this type rather than a promise each caller keeps.
+/// **It has no method that writes, renames or removes, and must never grow one.** Every read of a
+/// model goes through it, so "reading a model never changes it" is a fact about this type rather
+/// than a promise each caller keeps. The only writes into the owner's folders are
+/// [`InboxWriter`]'s new files and [`move_to_removed`]'s move (A2).
 pub struct LibraryReader {
     root: PathBuf,
 }
@@ -470,8 +477,9 @@ impl Roots {
 /// The one writer of source files, and it writes only into the inbox (M4).
 ///
 /// An upload, a link import and a seeded example are written here once and then indexed like any
-/// other file. The inbox is configured apart from the owner's folders and the server refuses to
-/// start when it is inside them, so nothing this writes can land in a folder the owner keeps.
+/// other file. Since A2 the inbox defaults to the models folder itself, so what this writes lands
+/// beside the owner's files, under Lapidary's own folders there. An upload never goes over a file
+/// already in place; [`InboxWriter::put`] replaces only its own earlier copy in those folders.
 pub struct InboxWriter {
     root: PathBuf,
 }

@@ -36,9 +36,10 @@ The first sync (8 Sep) predates the Lit Bench refinement. The refresh changed:
   anatomy), `Card` (detail, gallery, list, selected), `Grid` (both densities, picking with
   `SelectionBar`, loading), `Menu` (Library, opened on mount with `showPopover()`; closed), and
   `Dialog` brought up to today's classes, and `Icon` (the six glyphs; one inside a control). The
-  bracket's picture is `raster.rs`'s golden render of
-  `fixtures/bracket-lp-1042-03`, inlined as a data URL; the other fixture parts show the empty well
-  on purpose. The remaining components take the floor card.
+  bracket's picture is the golden render `raster.rs` made of `fixtures/bracket-lp-1042-03`,
+  inlined as a data URL; the rasteriser went with the 2026-10-03 pivot, so the data URL is all
+  that is left of it and stands in for a picture a person added. The other fixture parts show the
+  empty well on purpose. The remaining components take the floor card.
 - **Every preview paints its own ground** (`Ground` in each `.tsx`). The card page's template
   body is white and covers the dark `:root`, so a preview that relied on `:root` came out as
   Lapidary controls on a white page. Designs have the same trap: a screen's outermost element
@@ -71,8 +72,8 @@ The first sync (8 Sep) predates the Lit Bench refinement. The refresh changed:
 ## Prop contracts are hand-written
 
 With no `.d.ts` tree, the extractor emits `[key: string]: unknown` for every component — an
-empty API contract, which is worse than useless to the design agent. All four components
-therefore have hand-written bodies in `cfg.dtsPropsFor`. **When a component's props change
+empty API contract, which is worse than useless to the design agent. Every component
+therefore has a hand-written body in `cfg.dtsPropsFor`. **When a component's props change
 in source, update `dtsPropsFor` in the same commit** — nothing checks this automatically.
 
 ## Upload
@@ -104,10 +105,13 @@ Two ordering rules that are cheap to honour and permanent to get wrong:
 
 - The 2026-09-18 render check: 17/17, `bad: 0`, `thin: 0`, `variantsIdentical: 0`. Any warn on a
   future run is new — look at it.
-- **Eight floor cards, by design.** `Detail`, `FolderTree`, `MovePartDialog`, `ShareDialog` read
-  the query cache and have no authored preview; `Figure`, `GridSkeleton`, `MeasureBar`,
-  `SelectionBar` draw from props alone but nobody authored them (`GridSkeleton` and `SelectionBar`
-  appear inside `Grid`'s preview). All are importable; authoring any of them is the standing offer.
+- **Seven floor cards, by design.** `Detail`, `FolderTree`, `MovePartDialog`, `ShareDialog` read
+  the query cache and have no authored preview; `Figure`, `GridSkeleton`, `SelectionBar` draw
+  from props alone but nobody authored them (`GridSkeleton` and `SelectionBar` appear inside
+  `Grid`'s preview). All are importable; authoring any of them is the standing offer.
+  `MeasureBar` and `SectionBar` were on this list until their module, `Measure.tsx`, went with
+  measuring at the pivot; they are out of `componentSrcMap` and `dtsPropsFor`, and
+  `web/.ds-entry.tsx` must drop its re-export of them before the next sync builds.
 - `extraFonts: copied <woff2> — add a matching @font-face` fires once per font on every build.
   Noise: the compiled CSS carries the `@font-face` rules and the build rewrites their `url()`s to
   `./fonts/`. Verified present in `_ds_bundle.css`.

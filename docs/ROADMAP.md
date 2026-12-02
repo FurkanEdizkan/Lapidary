@@ -3370,7 +3370,8 @@ cannot reach each other, and `PRODUCT.md` says what the peer role now sends and 
   **fold into** (a soft delete that records where the part went). Design: `docs/goals/phase-6.md`.
 
 **Exit:** a 12-widget dashboard settles in one round trip; uploading a known part surfaces
-its near-duplicates.
+its near-duplicates. *(2026-10-03: the second exit was met on 2026-09-27, then removed with the
+similarity machinery by R3 — see "The pivot".)*
 
 ### Wave 0: several sessions at once, and the contracts (2026-09-21)
 
@@ -4103,6 +4104,101 @@ Cloudflare during research), with a Settings page for their keys. Records in `do
 **Left after those:** P1 (creator packs), which opens the archives an import skips. The rig's corpus was remade after `target/` was wiped at the owner's request; it is
 the same recipe, not byte-identical.
 
+## The MVP and accounts (2026-10-17 → 2026-11-30)
+
+**The owner's first look at the running install** (2026-10-17) set the MVP's aim — the dashboard and efficient search
+for a hobbyist models library — and its decisions: files read **in place** with an inbox for uploads and imports
+(M4), **delete is final** with no restore (M3), PostgreSQL stays, a model's pictures are a **set** (M5). The same day
+brought **local accounts** (`docs/goals/ACCOUNTS.md`): a first-run wizard, every person with their own library and
+the models shared with them (`auth::scope`), one read-write models folder where a removed file is moved to
+`_removed/` and never deleted (A2), the port moved live. Then the models folder chosen in the wizard (A6), running as
+the person who installed it (A7), a one-command install (A8), uploads and packs (A10, A13), the viewer's own thread
+and tools (A11, A12), the redesign (A16–A29), a grid for twenty thousand parts and rescans that read only what
+changed (A30–A37), an access-and-safety sweep (A38–A40) and the setup wizard driven end to end (A41). Each goal's
+Record, in `docs/goals/`, has its measurements; this is the ledger.
+
+| Goal | Merged | What |
+|---|---|---|
+| M1 | `b421948` | What the owner saw first: stale card picture, overlapping part page, home link |
+| M2 | `ca87e42` | A user menu (Profile, Settings) and an MVP header |
+| M3 | `fd6886a` | Delete is delete: no restore, purge or quarantine |
+| M4 | `8c8df96` | Your folders, read where they are, and an inbox |
+| M5 | `a0814f9` | A model's pictures, as a set |
+| A1 | `d1458e1` | Accounts, sign-in and the setup wizard |
+| A2 | `13feff4` | One storage location: browse, add, remove to `_removed/` |
+| A3 | `e71a5ee` | Models per person |
+| A4 | `ad97e81` | Sharing and the accounts admin |
+| A5 | `d23e3ca` | The port, moved live, and skeleton pages |
+| A6 | `20322ba` | The models folder, chosen in the wizard and Settings |
+| A7 | `201bfb9` | Lapidary runs as the person who installed it |
+| A8 | `d9436ac` | One-command install, and Lapidary's own files chosen in the wizard |
+| A9 | `30aca80` | A folder browser worth the name, and New folder |
+| A10 | `419f300` | Upload single files, and zip and 7z archives |
+| A11 | `222578c` | The viewer reads models off the page's thread |
+| A12 | `26b1632` | Grid, size, measure and axes in the 3D view |
+| A13 | `b5e01c7` | Packs: archives in the library, kept packed |
+| A14 | `ea073a3` | MyMiniFactory answers to its API key |
+| A15 | `0c684d1` | A page's description and categories, pictures first, gallery order |
+| A16 | `f96bcf8` | The part page shows the whole picture |
+| A17 | `9c373c3` | Redesign direction: audit, DESIGN.md, motion doctrine |
+| A18 | `c544d6d` | Motion foundation: `motion` pinned beside anime.js |
+| A19 | `13bb83d` | Sign-in: split layout and the drawn lattice |
+| A20 | `b8b37de` | Setup: intro, stepper wizard, done moment |
+| A21 | `d17330b` | App shell, grid cards, route enter |
+| A22 | `53f935b` | Dialogs with presence |
+| A23 | `f9813ee` | Part page: stage overlay and filmstrip |
+| A24 | `ffa5e36` | Dashboard, settings, people, profile, tags, shared |
+| A25 | `eac0123` | Redesign finish pass: screenshots, reviews, budget |
+| A26 | `0a58dc1` | The sign-in drawing keeps moving |
+| A27 | `a78e68b` | The cut: the sign-in drawing becomes a gem |
+| A28 | `bc1f7ad` | The library wall: sign-in shows the library's own pictures |
+| A29 | `68af7c9` | The empty frame: the diamond goes |
+| A30 | `2e82a8f` | A grid that holds twenty thousand parts |
+| A31 | `e0220ca` | A rescan reads only what changed |
+| A32 | `609e202` | Ingest within its memory, four at a time |
+| A33 | `688de57` | A rescan queues only what changed |
+| A34 | `8d5d51a` | Counts that do not slow down with the library |
+| A35 | `d31a41f` | Grid pages land equally fast at card 10,000 |
+| A36 | `2e42490` | Small fixes from the scale run |
+| A37 | `fbef537` | Follow-ups from A33–A36 |
+| A38 | `c5bbba4` | Access and data safety |
+| A39 | `efad46f` | Ingest and count correctness |
+| A40 | `228234a` | Grid and quick look, made whole |
+| A41 | `14681f8` | First-run setup, filled in and driven end to end |
+
+**Phase 6's close never happened as planned:** its second exit (near-duplicates on upload) was met on 2026-09-27 and
+then removed with the machinery by R3 on 2026-10-03, and its last three goals — P1, P2, P4 — were rewritten or
+replaced on 2026-12-01, below.
+
+## Local, safe, yours (2026-12-01)
+
+**The owner's priority:** "Our goal is to have a local deployable and configurable self-hosted asset management tool
+first; we want local users and protection of our files first; goals can be updated accordingly." A read of the code,
+docs and backlog the same day (three research passes, a design pass) found: a member lands on the admin's library and
+cannot reach their own; `InboxWriter::put` writes over the previous revision's file on a re-import of a changed
+model, and three more places can lose or overwrite bytes; no backup, restore or upgrade; half the configuration
+shown nowhere; no creator recorded anywhere (link import stores the site's name as the vendor); about forty stale
+statements in the docs. The owner decided: every ingest fills a metadata set and creators are one unified, searchable
+record; the explore landing becomes the dashboard's default layout; P1 shrinks to tar packs and link-import archives.
+Goals and their order on [`BOARD.md`](goals/BOARD.md).
+
+| Goal | What | Migration |
+|---|---|---|
+| D1 | the docs and the board tell the truth (this section, the ledger above, the rewrites across `docs/`) | — |
+| H1 | a member lands in their own library; a rig flow signs in as a member | — |
+| H2 | no step writes over a file; picture blobs counted; dead unscoped routes out; ingest within its memory | — |
+| H3 | `install.sh backup`, `restore`, `upgrade`, proved by a round trip through the rig | — |
+| H4 | the install's configuration shown to an admin; `check.sh` in CI | — |
+| C1 | creators recorded at every ingest, unified across sites, searchable | 0071 |
+| H5 | a dashboard per person, with a default layout | 0072 |
+| C2 | browse by creator: facet, index, page, merge | — |
+| P1 | `.tar`, `.tar.gz`, `.tar.xz` as packs; link-import archives kept as packs | — |
+
+**MVP exit:** a fresh install from `install.sh`, two local accounts, the owner's corpus scanned — and a member signs
+in to their own library and dashboard; a creator's name finds their parts; every archive in the corpus is visible;
+`install.sh backup` then `restore` on a fresh stack gives back the same parts, pictures and downloads; and no test can
+make Lapidary write over a file. Measured through the rig and recorded here when the wave closes.
+
 ## Phase 7 — Build graph
 
 Comparable in size to everything before it. **Do not start early.** A half-working
@@ -4123,7 +4219,9 @@ run of 4 units, and the queue correctly answers what to make next with correct q
 
 ## Phase 8 — Enterprise and fleet
 
-- Auth, RBAC, audit log, lifecycle states and approvals
+- Auth, RBAC, audit log, lifecycle states and approvals *(2026-12-01: local accounts, sign-in and per-person models
+  are built — A1–A4; roles beyond admin and member and an audit log are open; lifecycle states and approvals were
+  removed by S4)*
 - **An upload's hash must be reachable, once there is auth.**
   - An upload commit attaches bytes some library already holds on a matching hash alone
     (`crates/lapidary-api/src/upload.rs`, `commit`). That is sound only while one owner holds every
@@ -4131,12 +4229,15 @@ run of 4 units, and the queue correctly answers what to make next with correct q
   - With auth, the commit must require one of two things: the bytes uploaded by this caller, or a hash
     reachable from a library the caller may read. `import_bundle` already refuses a bundle's hash alone.
   - Recorded at the owner's word from the 2026-09-15 code review.
+  - *Settled (checked 2026-12-01):* a commit now places only files staged into this library's own upload folder and
+    refuses one the browser did not send (`place_all`, `crates/lapidary-api/src/upload.rs`); a hash alone attaches
+    nothing.
 - Settings → Compute: enrolment tokens, worker registry, drain, revoke
-- Lease protocol with heartbeats; kernel-version pinning enforced
+- Lease protocol with heartbeats *(kernel-version pinning went with the kernel, R5)*
 - Ed25519 offline licence with `max_workers` and grace-period expiry
 - Air-gapped image bundle + Quadlet units
 - Export-everything bundle
-- Subgraph references; Hausdorff diff
+- Subgraph references *(Hausdorff diff removed with geometry, S4)*
 
 **Exit:** register three remote workers on separate machines, process a 500-part library
 across the fleet, revoke one mid-run and watch its leases expire and requeue cleanly.

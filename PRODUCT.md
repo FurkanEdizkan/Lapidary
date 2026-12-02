@@ -41,6 +41,10 @@ layer that makes parts you already have findable, inspectable, and reachable fro
 you already use. Success is a person finding a part they had lost and getting it into the
 right application without thinking about the file.
 
+**The priority, set by the owner on 2026-12-01:** a local, deployable and configurable
+self-hosted asset management tool first — local users, and the protection of their files, before
+anything else. The goals that carry it are on `docs/goals/BOARD.md`.
+
 ## Positioning
 
 Three things a neighbouring product cannot truthfully copy without becoming this one:
@@ -64,17 +68,23 @@ Local free, Team, Enterprise, Cloud).
 
 - **Container-first**, Podman and Docker. Two containers: the database, and one app process
   that serves the browser app and its API on 3000 and runs ingest behind them.
-- **Air-gapped industrial deployments are a real target**, which is why the plain stack makes
-  one outbound request, the image fetch a person pastes a URL into, and why uploading a picture
-  always works without it. Nothing else reaches another machine: sharing between installations
-  was removed on 2026-10-16 (owner's decision).
-- **Parts arrive** either from a directory mounted into the app or from a browser drop
-  (client-side BLAKE3 first, then a probe, then resumable chunked upload).
+- **Air-gapped industrial deployments are a real target**, which is why every outbound request
+  is one a person asks for and why uploading a picture always works without one. There are two:
+  the image fetch a person pastes a URL into, and importing a model from its Printables,
+  Thingiverse or MyMiniFactory page (F3), which brings its pictures, description and tags. Link
+  import is on by default; an admin switches it off in Settings, and `LAPIDARY_IMPORT_LINKS=false`
+  turns it off for the install, after which nothing contacts those sites. Sharing between
+  installations was removed on 2026-10-16 (owner's decision).
+- **Parts arrive** from a directory mounted into the app, from a browser drop (client-side
+  BLAKE3 first, then a probe, then resumable chunked upload), or from a model's page by link
+  import.
 - **Parts leave** to Rhino, Fusion, FreeCAD, Blender and Orca. Those are the tools the user
   already has open; Lapidary never competes with them.
-- **The store is meant to be opened in a file manager.** One directory per model, a folder
-  tree mirrored on disk, and a path the user can paste. That legibility is a product
-  promise, not an implementation detail.
+- **The store is meant to be opened in a file manager.** Your models stay in your own folders,
+  read where they are and never copied, renamed or rearranged (M4); a category is the library's
+  own grouping in the database, so moving a part between categories moves nothing on disk. Every
+  part shows a path the user can paste. That legibility is a product promise, not an
+  implementation detail.
 - PostgreSQL 18 is the only datastore.
 
 ## Capabilities and Constraints
@@ -86,14 +96,17 @@ Confirmed and load-bearing (`CLAUDE.md` holds the authoritative list):
   is approximate and **labelled so in the UI, always**, wherever it appears. There is no
   analytic half any more, which makes the rule simpler rather than weaker: if a number
   reaches a person without its `≈`, that is a bug.
-- **Delete is delete.** Deleting removes a part from the library at once — its rows, pictures and
-  tags — and never touches the model file on disk. No restore, no purge (owner, 2026-10-17).
+- **Remove is remove; a file is moved, never deleted.** Removing takes a part out of the library
+  at once — its rows, pictures and tags — and moves its model file into `_removed/<who>/` in the
+  models folder, unless another part still uses it. No restore in the app, no purge (owner,
+  2026-10-17).
   Derivative cache eviction is a different action with different wording and must never read as
   data loss.
 - **Downloads are never silently converted.** `variant=original` returns byte-identical
   ingested bytes; anything produced is named `*.lapidary.*`.
 - **A part keeps its file history; no locks, states or approvals.** A changed file becomes the
-  part's next revision in every library, and the one before it stays on disk and downloadable.
+  part's next revision in every library. The one before it keeps its figures and its hash; if the
+  owner saved over its file in place, the bytes are gone and its download answers `410` and says so.
   Revisions are immutable and content-addressed. No merge, no branches, no diff. *(Until 2026-10-16
   this read "Perforce-shaped, pessimistic locks" and "governance is opt-in per library"; S4 removed
   check-outs, the library modes and the desktop agent.)*
@@ -106,23 +119,25 @@ Confirmed and load-bearing (`CLAUDE.md` holds the authoritative list):
 
 **Open product decisions, recorded rather than invented:**
 
-- **Multi-user is committed but not built** (decided 2026-09-08). There is no auth, no user
-  table and no session table today. Several shipped decisions were taken *because* of that
-  absence and are now explicitly interim rather than final — grid page size and card
-  density live in per-viewer browser storage (`web/src/lib/preferences.ts`), and
-  `docs/FEATURES.md` records that row as "per viewer, per library". Future design should
-  anticipate identity: shared preferences, attribution and permissions. The existing
-  code is not wrong; it is honest about a gap that is now scheduled to close.
-- `part` has no tags or materials columns. Search covers names and part numbers; the
-  user-defined fields Phase 5 owns are where tags and materials would live.
+- **Multi-user is built (A1–A4, owner 2026-10-17).** Local accounts with sign-in (`0063`: an
+  `app_user` table, sessions kept as a token's hash), made by the setup wizard for the first
+  person — the admin — and by the admin for everybody else. Each person sees their own models and
+  the ones shared with them, with chosen people or with everybody on the install (`0065`, `0066`),
+  checked on every route in `auth::scope`. Still open: grid page size and card density live in
+  per-viewer browser storage (`web/src/lib/preferences.ts`) rather than on the account, and
+  `docs/FEATURES.md` records that row as "per viewer, per library".
+- **Settled:** `part` has `tags` and `materials` columns (`0021`, `0022`), and the search column
+  reads both, below part numbers and names.
 - **Settled, and the other way round:** a grid card shows the part's own first image, framed
   as its row says, and a part nobody has photographed names its format rather than
   apologising for a picture it does not have. The grid carries only inline bytes, so an image
   over `INLINE_LIMIT` arrives as a hash and the card emits `/api/blob/{hash}` — one immutable
   image load, never a second API request.
-- **Nothing produces a picture.** Every one is something a person added, which makes an
-  unphotographed library a real state of the product rather than a transitional one. Whether
-  that wants a bulk way in — a folder of images matched to parts by name, say — is open.
+- **Nothing renders a picture.** Each one is something a person added, the thumbnail a slicer
+  saved inside a 3MF (read at ingest, F1), the view somebody kept from the 3D viewer, or one a
+  link import brought from the model's page. That makes an unphotographed library a real state
+  of the product rather than a transitional one. Whether that wants a bulk way in — a folder of
+  images matched to parts by name, say — is open.
 
 ## Brand Commitments
 

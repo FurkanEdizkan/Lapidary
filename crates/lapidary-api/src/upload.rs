@@ -139,9 +139,9 @@ pub struct ChunkQuery {
 /// Two wrong shapes were tried on the way here and both passed their tests.
 ///
 /// Refusing a manifest that merely *contains* a B-rep file would upload nothing for a hobby corpus
-/// of 400 meshes with one `.step` in it, and — worse — `bin/lapidary`'s folder agent sends every
-/// settled file in one manifest, so one `.step` file in a watched folder would have failed every
-/// sync of that folder.
+/// of 400 meshes with one `.step` in it. (Until S4 it would also have failed every sync of a
+/// watched folder holding one `.step` file, because the desktop agent sent a whole folder as one
+/// manifest; the agent went in S4.)
 ///
 /// Refusing only when *every* file is a B-rep file then never fires for a real folder drop:
 /// `filesFromDrop` and `filesFromInput` (`web/src/lib/upload.ts`) send every file the browser

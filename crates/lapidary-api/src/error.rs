@@ -23,9 +23,10 @@ pub enum ApiError {
 /// purpose, and the `what` each caller passes is what says which route or widget it was.
 ///
 /// Every `internal_error` in this crate logs through here, which is why it is one function in one
-/// place: the seven of them each keep their own response shape and share this decision. Several
-/// handlers log a `DbError` outside that family (`tags`, `filters`, `part_number`, `moves`'s rename,
-/// `blob`'s reachability sweep); those still log at error, and a cancelled statement reaching one of
+/// place: the seven of them each keep their own response shape and share this decision. A few
+/// places still log a `DbError` outside that family — `tags`'s `saved` and `failed`,
+/// `part_number`'s update, `jobs`'s batch-status stream, and `blob`'s `rebuild` (its export
+/// lookup and its re-queue); those still log at error, and a cancelled statement reaching one of
 /// them is over-loud rather than silent.
 pub(crate) fn log_db_error(err: &lapidary_db::DbError, what: &str) {
     if err.gave_up() {
