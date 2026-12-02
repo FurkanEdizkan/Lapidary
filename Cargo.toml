@@ -89,7 +89,6 @@ jiff = { version = "0.2.35", features = ["serde"] }
 # takes that type and re-exports nothing equivalent. Already in the tree via sqlx; this
 # declares what is already there rather than adding anything to build.
 log = "0.4.34"
-object_store = "0.14.1"
 # span-locations: gives Literal::span().start() a real line/column outside a proc-macro
 # context (stable, no nightly needed) — xtask/src/strings.rs uses it to report which
 # line a mangled string literal is on.

@@ -196,7 +196,7 @@ next worker start. The reason is in the function's own doc; read it before touch
 | HTTP | `axum` (as a library), `tower-http`, `hyper` | Router built by `lapidary-api` |
 | Async | `tokio` | |
 | DB | `sqlx` + **PostgreSQL 18.6** | official `postgres:18` image; no SQLite |
-| Object storage | the local filesystem | `lapidary-storage` reads and writes plain files. `object_store` (for S3 or R2 later) is declared in its `Cargo.toml` and imported by nothing — compiled, unused |
+| Object storage | the local filesystem | `lapidary-storage` reads and writes plain files. `object_store` (for S3 or R2) was declared and never imported; it was removed on 2026-12-02 with the two unmaintained crates it carried (`chrono`, `humantime`). S3 or R2 brings it back as part of that goal |
 | Hashing | **BLAKE3** | not SHA-256; ingest is hash-bound |
 | Compression | `zstd`, decode only | reads source files a pre-M4 install stored compressed; nothing compresses now, and the dictionaries are retired (`docs/DATA.md` §1.2) |
 | TS types | **`ts-rs`** | one source of truth. **No gRPC** — see below |
