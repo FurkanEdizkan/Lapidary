@@ -392,6 +392,12 @@ export const strings = {
     addThis: 'Add this whole folder',
     adding: 'Adding…',
     added: (n: number) => (n === 1 ? 'Added. The library is scanning it now.' : `Added ${n}. The library is scanning them now.`),
+    /**
+     * An add that stopped part-way: what went in (and is being scanned) first, then why the rest did not. Those paths
+     * are un-ticked, so the retry adds only what is left.
+     */
+    partlyAdded: (paths: string[], why: string) =>
+      `Added ${new Intl.ListFormat('en', { type: 'conjunction' }).format(paths)}, and the library is scanning ${paths.length === 1 ? 'it' : 'them'}. ${why}`,
     inLibrary: 'In this library',
     nothingAdded: 'Nothing added yet.',
     /** What the library holds could not be read: not the same as it holding nothing. */
@@ -782,6 +788,8 @@ export const strings = {
     empty: 'That drop contained no files.',
     /** A second drop or pick while the first is still sending. */
     busy: 'An upload is still running. Wait for it to finish, then add these again.',
+    /** The same refusal while a bundle imports, which shows no progress line of its own. */
+    busyImport: 'A bundle is still importing. Wait for it to finish, then add these again.',
     /** A drop the browser would not let the page read: a folder it refused to walk, or a file it lost on the way. */
     unreadable: 'Could not read what was dropped. Drop it again, or choose it with Upload instead.',
   },

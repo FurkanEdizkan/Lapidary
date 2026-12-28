@@ -113,12 +113,12 @@ test('an add the server fails on without a sentence says so in words, and shows 
   fireEvent.click(screen.getByRole('checkbox', { name: strings.addModels.select('Voron') }))
   fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(2) }))
 
-  expect(await screen.findByText(strings.addModels.addFailed)).toBeTruthy()
+  expect(await screen.findByText(strings.addModels.partlyAdded(['Gridfinity'], strings.addModels.addFailed))).toBeTruthy()
   expect(screen.queryByText(/returned 500/)).toBeNull()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sources', LIBRARY] })
 })
 
-test('an add that fails part-way still scans what it added', async () => {
+test('an add that fails part-way scans what it added, un-ticks it and says so', async () => {
   let adds = 0
   const onScan = vi.fn()
   openImport(
@@ -135,8 +135,13 @@ test('an add that fails part-way still scans what it added', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: strings.addModels.select('Voron') }))
   fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(2) }))
 
-  expect(await screen.findByText('Voron is already in this library.')).toBeTruthy()
+  const note = strings.addModels.partlyAdded(['Gridfinity'], 'Voron is already in this library.')
+  expect(await screen.findByText(note)).toBeTruthy()
   expect(onScan).toHaveBeenCalledTimes(1)
+  // Only what did not go in stays ticked, so the retry is the obvious button and it adds Voron alone.
+  expect(screen.getByRole('checkbox', { name: strings.addModels.select('Gridfinity') })).toHaveProperty('checked', false)
+  expect(screen.getByRole('checkbox', { name: strings.addModels.select('Voron') })).toHaveProperty('checked', true)
+  expect(screen.getByRole('button', { name: strings.addModels.add(1) })).toBeTruthy()
 })
 
 test('an add that fails on its first path starts no scan', async () => {
