@@ -191,7 +191,7 @@ at **4 GiB**.
 | [H4](H4.md) | Configuration you can see, and the deploy gate | 22 | Rust (small) + web + CI | H3 | `bin/lapidary-server/src/install.rs`, Settings › Server's install list, `deploy/` comments, `ci.yml`'s check step | — | merged `5f43e59` | `feat/install-settings` |
 | [H5](H5.md) | A dashboard per person, with a default layout | 22 | Rust + web | H1 | `app_user.dashboard`, `/api/dashboard/layout`, the `random` and `categories` widgets, `defaultLayout`, `web/src/lib/dashboard.ts` storage | 0072 | merged `ae0ff83` | `feat/dashboard-per-person` |
 | [C2](C2.md) | Browse by creator | 23 | Rust + web | C1, H5 | the creator filter and facet in `repo.rs`, `/api/creators`, `routes/creators*.tsx`, `creators` strings block, `FacetKind::Creator` | — | merged `bab8ba3` | `feat/creator-browse` |
-| [P1](P1.md) | Tar packs, and link-import archives kept as packs | 23 | Rust | H2, after C1 | `core/src/part.rs` pack formats, `archive::contents` tar, `link.rs`'s archive path, the tar fixtures | — | claimed (lane 1) | `feat/tar-packs` |
+| [P1](P1.md) | Tar packs, and link-import archives kept as packs | 23 | Rust | H2, after C1 | `core/src/part.rs` pack formats, `archive::contents` tar, `link.rs`'s archive path, the tar fixtures | — | merged `36049c8` | `feat/tar-packs` |
 
 **Order:** D1 first (the lanes read the docs) → **H2 ∥ H1** → **C1 ∥ H3** → **H5 ∥ H4** → **C2 ∥ P1**. Each pair has
 at most two Rust goals. `repo.rs` passes H2 → C1 → H5 → C2; `crates/lapidary-api/src/lib.rs`'s router H2 → C1 → C2;
