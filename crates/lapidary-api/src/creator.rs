@@ -6,7 +6,6 @@
 use crate::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use lapidary_core::PartId;
 use lapidary_db::{DbError, PgCreators, creator_name};
