@@ -17,11 +17,21 @@ pub struct SourceRow {
     pub kind: String,
     pub page_url: Option<String>,
     pub fetch_details: bool,
+    /// Who made what is under it, as the person said when they added it (C1).
+    pub creator: Option<String>,
 }
 
-type Tuple = (Uuid, Uuid, String, String, Option<String>, bool);
+type Tuple = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    bool,
+    Option<String>,
+);
 
-fn row((id, library, path, kind, page_url, fetch_details): Tuple) -> SourceRow {
+fn row((id, library, path, kind, page_url, fetch_details, creator): Tuple) -> SourceRow {
     SourceRow {
         id,
         library: LibraryId::from_uuid(library),
@@ -29,6 +39,7 @@ fn row((id, library, path, kind, page_url, fetch_details): Tuple) -> SourceRow {
         kind,
         page_url,
         fetch_details,
+        creator,
     }
 }
 
@@ -36,7 +47,7 @@ fn row((id, library, path, kind, page_url, fetch_details): Tuple) -> SourceRow {
 /// strings, as `grid_columns!` does in `repo.rs`.
 macro_rules! columns {
     () => {
-        "id, library_id, path, kind, page_url, fetch_details"
+        "id, library_id, path, kind, page_url, fetch_details, creator"
     };
 }
 
@@ -79,8 +90,11 @@ impl PgSources {
         Ok(found.map(row))
     }
 
-    /// Add a file or folder. Adding one the library already has keeps it, with the new page and
-    /// choice of fetching, so adding again is how a person gives a folder its link afterwards.
+    /// Add a file or folder. Adding one the library already has keeps it, with the new page, creator and
+    /// choice of fetching, so adding again is how a person gives a folder its link or its creator afterwards.
+    /// `creator` must already be [`crate::creator_name`]'s.
+    // One argument per thing a person gives an added path.
+    #[allow(clippy::too_many_arguments)]
     pub async fn add(
         &self,
         library: LibraryId,
@@ -88,13 +102,15 @@ impl PgSources {
         kind: &str,
         page_url: Option<&str>,
         fetch_details: bool,
+        creator: Option<&str>,
     ) -> Result<SourceRow, DbError> {
         let added: Tuple = sqlx::query_as(concat!(
-            "INSERT INTO library_source (id, library_id, path, kind, page_url, fetch_details) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
+            "INSERT INTO library_source (id, library_id, path, kind, page_url, fetch_details, creator) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (library_id, path) DO UPDATE SET kind = excluded.kind, \
                page_url = coalesce(excluded.page_url, library_source.page_url), \
-               fetch_details = excluded.fetch_details \
+               fetch_details = excluded.fetch_details, \
+               creator = coalesce(excluded.creator, library_source.creator) \
              RETURNING ",
             columns!()
         ))
@@ -104,6 +120,7 @@ impl PgSources {
         .bind(kind)
         .bind(page_url)
         .bind(fetch_details)
+        .bind(creator)
         .fetch_one(&self.0)
         .await?;
         Ok(row(added))

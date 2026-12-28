@@ -89,11 +89,51 @@ async fn serve_versions(stls: Value, versions: &'static [&'static [u8]]) -> Stri
                 async move { versions[n.min(versions.len() - 1)] }
             }),
         )
-        .route("/thingiverse/{*path}", get(|_: HeaderMap| async { (StatusCode::UNAUTHORIZED, "{}").into_response() }));
+        .route("/thingiverse/{*path}", get(|_: HeaderMap| async { (StatusCode::UNAUTHORIZED, "{}").into_response() }))
+        // The same maker on MyMiniFactory, spelt their way there (C1).
+        .route(
+            "/mmf/api/v2/objects/{id}",
+            get({
+                let b = base.clone();
+                move || {
+                    let b = b.clone();
+                    async move {
+                        Json(json!({
+                            "id": 90210, "url": "https://www.myminifactory.com/object/3d-print-throttle-lock-90210",
+                            "name": "Throttle Lock", "description": "A lock for the throttle stop.",
+                            "license": "Download - Share - Credit", "tags": ["motorcycle"],
+                            "categories": {"total_count": 0, "items": []},
+                            "designer": {"id": 31337, "username": "3diocrity", "name": "3DIOCRITY "},
+                            "images": [],
+                            "files": {"total_count": 1, "items": [{"id": 141115, "filename": "throttle-lock.stl", "size": "35", "download_url": format!("{b}/files/141115")}]}
+                        }))
+                    }
+                }
+            }),
+        );
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     base
+}
+
+/// Make `ayse` and give her the seeded library, so a page's creator has somebody to belong to (A3).
+async fn owned_by_ayse(pool: &PgPool) -> uuid::Uuid {
+    let owner = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO app_user (id, username, display_name, password_hash) VALUES ($1, 'ayse', 'Ayşe Kaya', 'x')",
+    )
+    .bind(owner)
+    .execute(pool)
+    .await
+    .expect("an account");
+    sqlx::query("UPDATE library SET owner_id = $1 WHERE id = $2")
+        .bind(owner)
+        .bind(seeded().as_uuid())
+        .execute(pool)
+        .await
+        .expect("hers");
+    owner
 }
 
 fn handler(pool: &PgPool, root: &std::path::Path, base: &str) -> WorkerHandler {
@@ -367,7 +407,7 @@ async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPo
         sites: Sites::local(&base),
     };
     lapidary_db::PgSources(pool.clone())
-        .add(seeded(), "", "folder", None, false)
+        .add(seeded(), "", "folder", None, false, None)
         .await
         .expect("the whole folder");
     // Somebody's, so their own `imports/ayse/` is theirs to scan.
@@ -488,5 +528,58 @@ async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPo
         history(in_inbox).await,
         (2, cube),
         "and so does the part filed at its path"
+    );
+}
+
+/// C1: the same maker from two sites is one creator. Printables says "3Diocrity", MyMiniFactory "3DIOCRITY ": both
+/// parts name one creator, kept as it was first spelt, and the site's name stays the source's vendor.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn two_sites_naming_one_maker_give_one_creator(pool: PgPool) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let base =
+        serve(json!([{"id": "2080405", "name": "Go-Cruise.stl", "fileSize": STL.len()}])).await;
+    let owner = owned_by_ayse(&pool).await;
+    PgSiteKeys(pool.clone(), lapidary_core::UserId::from_uuid(owner))
+        .set("myminifactory", "mmf-token")
+        .await
+        .expect("her key");
+    let worker = handler(&pool, root.path(), &base);
+    worker.handle(&job(PRINTABLES)).await.expect("imports");
+    worker
+        .handle(&job(
+            "https://www.myminifactory.com/object/3d-print-throttle-lock-90210",
+        ))
+        .await
+        .expect("imports");
+
+    let named: Vec<(String, Option<uuid::Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT source_path, creator_id, creator_name FROM part ORDER BY source_path",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("parts");
+    assert_eq!(named.len(), 2, "{named:?}");
+    assert!(
+        named[0].1.is_some() && named[0].1 == named[1].1,
+        "{named:?}"
+    );
+    assert_eq!(named[0].2.as_deref(), Some("3Diocrity"));
+    assert_eq!(named[1].2.as_deref(), Some("3Diocrity"));
+    let creators: i64 = sqlx::query_scalar("SELECT count(*) FROM creator")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(creators, 1);
+    let vendors: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT vendor FROM part_source ORDER BY vendor")
+            .fetch_all(&pool)
+            .await
+            .expect("sources");
+    assert_eq!(
+        vendors,
+        [
+            Some("MyMiniFactory".to_owned()),
+            Some("Printables".to_owned())
+        ]
     );
 }

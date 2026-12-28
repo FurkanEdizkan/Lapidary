@@ -49,8 +49,8 @@ use lapidary_core::{
     Provenance, RevisionId, RevisionOrigin, source_format,
 };
 use lapidary_db::{
-    DbError, IngestRequest, JobRow, PgBlobs, PgFolders, PgIngest, PgParts, PgPool, PgRevisions,
-    PgSources, RevisionRequest, StoredBlobRow,
+    DbError, IngestRequest, JobRow, PgBlobs, PgCreators, PgFolders, PgIngest, PgParts, PgPool,
+    PgRevisions, PgSources, RevisionRequest, StoredBlobRow,
 };
 use lapidary_jobs::{HandlerError, JobHandler};
 use lapidary_storage::{DerivativeStore, LibraryReader, Roots};
@@ -112,9 +112,19 @@ impl JobHandler for WorkerHandler {
             // The batch comes from this job's own row, never from the payload: the files a scan
             // finds belong in the batch the browser is already polling. See `scan.rs`.
             JobPayload::ScanDirectory => self.scan_directory(job.batch_id, job.library_id).await,
-            JobPayload::IngestInbox { path, source_path } => {
-                self.ingest_upload(job.batch_id, job.library_id, &path, &source_path)
-                    .await
+            JobPayload::IngestInbox {
+                path,
+                source_path,
+                creator,
+            } => {
+                self.ingest_upload(
+                    job.batch_id,
+                    job.library_id,
+                    &path,
+                    &source_path,
+                    creator.as_deref(),
+                )
+                .await
             }
             // A model from the page a person pasted, through ordinary ingest; see `link.rs`.
             JobPayload::ImportLink { url } => self.import_link(job.library_id, &url).await,
@@ -283,7 +293,7 @@ impl WorkerHandler {
     ) -> Result<Outcome, HandlerError> {
         refuse_escaping(source_path)?;
         if lapidary_core::is_pack_file(source_path) {
-            return self
+            let filed = self
                 .ingest_pack(
                     library,
                     source_path,
@@ -291,7 +301,11 @@ impl WorkerHandler {
                     source_path,
                     RevisionOrigin::Ingest,
                 )
-                .await;
+                .await?;
+            if matches!(filed, Outcome::Ingested | Outcome::Revised) {
+                self.as_added(library, source_path, true).await;
+            }
+            return Ok(filed);
         }
         let at = source_path.to_owned();
         // 0. Unchanged since it was indexed (A30's measurement, A31): the same size and modification time as the
@@ -333,15 +347,16 @@ impl WorkerHandler {
             )
             .await?;
         if matches!(filed, Outcome::Ingested | Outcome::Revised) {
-            self.as_added(library, source_path).await;
+            self.as_added(library, source_path, false).await;
         }
         Ok(filed)
     }
 
-    /// What the person gave the file or folder this part was added through (A2): each of their
-    /// pictures, once, after the part's own, and the page's details when they asked for them.
+    /// What the person gave the file or folder this part was added through (A2): its creator where the part has none
+    /// (C1), before the page's, each of their pictures, once, after the part's own, and the page's details when they
+    /// asked for them. A pack (A13) takes only the creator: it has no pictures of its own to come after, and no page.
     /// Warn-only: the part is filed, and what it is given is not a reason to fail it.
-    async fn as_added(&self, library: LibraryId, source_path: &str) {
+    async fn as_added(&self, library: LibraryId, source_path: &str, pack: bool) {
         let source = match PgSources(self.db.clone())
             .covering(library, source_path)
             .await
@@ -353,6 +368,16 @@ impl WorkerHandler {
                 return;
             }
         };
+        if let Some(creator) = source.creator.as_deref()
+            && let Err(error) = PgCreators(self.db.clone())
+                .fill_at(library, source_path, creator)
+                .await
+        {
+            tracing::warn!(source_path, %error, "could not record the creator this file was added with");
+        }
+        if pack {
+            return;
+        }
         let images = match PgSources(self.db.clone()).images(source.id).await {
             Ok(images) => images,
             Err(error) => {
@@ -396,32 +421,46 @@ impl WorkerHandler {
     /// One file Lapidary wrote into the inbox — an upload — indexed from there. `path` is where
     /// it is under the inbox; `source_path` is the part it belongs to.
     /// An uploaded file's job: an archive is opened (A10), anything else indexed.
+    ///
+    /// `creator` is who the person said made the upload (C1): an archive's models carry it into their own jobs, and
+    /// anything else filed gives it to its part when the part has none.
     async fn ingest_upload(
         &self,
         batch: lapidary_core::BatchId,
         library: LibraryId,
         path: &str,
         source_path: &str,
+        creator: Option<&str>,
     ) -> Result<Outcome, HandlerError> {
         refuse_escaping(path)?;
         refuse_escaping(source_path)?;
         let format = source_format(path);
         if crate::archive::ARCHIVES.contains(&format.as_str()) {
-            return self.unpack_upload(batch, library, path, source_path).await;
-        }
-        // A RAR can't be opened, so it is kept as a pack (A13) rather than refused.
-        if crate::archive::REFUSED_ARCHIVES.contains(&format.as_str()) {
             return self
-                .ingest_pack(
-                    library,
-                    source_path,
-                    FileRoot::Inbox,
-                    path,
-                    RevisionOrigin::Upload,
-                )
+                .unpack_upload(batch, library, path, source_path, creator)
                 .await;
         }
-        self.ingest_inbox(library, path, source_path).await
+        // A RAR can't be opened, so it is kept as a pack (A13) rather than refused.
+        let filed = if crate::archive::REFUSED_ARCHIVES.contains(&format.as_str()) {
+            self.ingest_pack(
+                library,
+                source_path,
+                FileRoot::Inbox,
+                path,
+                RevisionOrigin::Upload,
+            )
+            .await?
+        } else {
+            self.ingest_inbox(library, path, source_path).await?
+        };
+        if let Some(creator) = creator
+            && let Err(error) = PgCreators(self.db.clone())
+                .fill_at(library, source_path, creator)
+                .await
+        {
+            tracing::warn!(source_path, %error, "could not record the creator the upload was given");
+        }
+        Ok(filed)
     }
 
     pub(crate) async fn ingest_inbox(
@@ -464,6 +503,7 @@ impl WorkerHandler {
         library: LibraryId,
         path: &str,
         source_path: &str,
+        creator: Option<&str>,
     ) -> Result<Outcome, HandlerError> {
         let inbox = self.inbox_dir.clone();
         let at = path.to_owned();
@@ -493,6 +533,7 @@ impl WorkerHandler {
             .map(|(inside, placed)| JobPayload::IngestInbox {
                 path: placed,
                 source_path: format!("{under}/{inside}"),
+                creator: creator.map(str::to_owned),
             })
             .collect();
         // `enqueue_into`, as a bundle's parts are: they belong to the batch the browser follows.

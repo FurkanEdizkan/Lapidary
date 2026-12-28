@@ -165,6 +165,39 @@ impl PgCreators {
         .rows_affected()
             == 1)
     }
+
+    /// Give every part of the library at `path` or under it the creator `name`, where it has none: an added folder's
+    /// creator reaching the parts already filed from it, which a scan does not read again (C1). `''` is the whole
+    /// models folder. How many parts were given it.
+    pub async fn fill_under(
+        &self,
+        library: LibraryId,
+        path: &str,
+        name: &str,
+    ) -> Result<u64, DbError> {
+        let owner: Option<Option<Uuid>> =
+            sqlx::query_scalar("SELECT owner_id FROM library WHERE id = $1")
+                .bind(library.as_uuid())
+                .fetch_optional(&self.0)
+                .await?;
+        let Some(Some(owner)) = owner else {
+            return Ok(0);
+        };
+        let Some(creator) = self.resolve(UserId::from_uuid(owner), name).await? else {
+            return Ok(0);
+        };
+        Ok(sqlx::query(
+            "UPDATE part p SET creator_id = c.id, creator_name = c.name FROM creator c \
+             WHERE c.id = $3 AND p.library_id = $1 AND p.creator_id IS NULL AND p.owner_id = c.owner_id \
+               AND ($2 = '' OR p.source_path = $2 OR left(p.source_path, length($2) + 1) = $2 || '/')",
+        )
+        .bind(library.as_uuid())
+        .bind(path)
+        .bind(creator.as_uuid())
+        .execute(&self.0)
+        .await?
+        .rows_affected())
+    }
 }
 
 /// Move every creator of `from` to `heir`, in the account deletion's own transaction (C1 stage 5). A creator whose name

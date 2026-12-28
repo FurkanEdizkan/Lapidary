@@ -92,6 +92,8 @@ pub enum JobPayload {
     IngestInbox {
         path: String,
         source_path: String,
+        /// Who made it, when the person said so with the upload (C1): given to the part when it has no creator.
+        creator: Option<String>,
     },
     /// Unpack a bundle the upload route stored (Phase 4 slice 2 spec §7): check the whole
     /// archive, then queue one `ImportPart` per part into this job's own batch. `path` is the
@@ -153,6 +155,9 @@ struct ImportPartPayload {
 struct IngestInboxPayload {
     path: String,
     inbox: String,
+    /// Absent from every row written before C1, and from any upload with nobody named.
+    #[serde(default)]
+    creator: Option<String>,
 }
 
 /// The `derive` payload's shape, deserialised as a whole rather than field by field so a
@@ -198,9 +203,16 @@ impl JobPayload {
             // `path` is the part's source path, as `IngestFile`'s is: it is what a failure is
             // listed under, and one key meaning two things across two kinds is a key somebody
             // reads out of the wrong one. Where the bytes are in the inbox is `inbox`.
-            JobPayload::IngestInbox { path, source_path } => {
-                serde_json::json!({ "path": source_path, "inbox": path })
-            }
+            JobPayload::IngestInbox {
+                path,
+                source_path,
+                creator,
+            } => match creator {
+                Some(creator) => {
+                    serde_json::json!({ "path": source_path, "inbox": path, "creator": creator })
+                }
+                None => serde_json::json!({ "path": source_path, "inbox": path }),
+            },
             JobPayload::ImportBundle { blake3, path } => {
                 serde_json::json!({ "blake3": blake3, "path": path })
             }
@@ -245,6 +257,7 @@ impl JobPayload {
                 .map(|p| JobPayload::IngestInbox {
                     path: p.inbox,
                     source_path: p.path,
+                    creator: p.creator,
                 })
                 .map_err(|source| CoreError::MalformedJobPayload {
                     kind: kind.to_owned(),
@@ -510,6 +523,7 @@ mod tests {
         let payload = JobPayload::IngestInbox {
             path: "uploads/brackets/steel/LP-1042-03 (2).stl".to_owned(),
             source_path: "brackets/steel/LP-1042-03.stl".to_owned(),
+            creator: None,
         };
         let json = payload.to_json();
         assert_eq!(payload.kind(), "ingest_inbox");
@@ -517,9 +531,35 @@ mod tests {
             json["path"], "brackets/steel/LP-1042-03.stl",
             "a failure is listed under `path`, which is the part's own path"
         );
+        assert!(
+            json.get("creator").is_none(),
+            "a row with nobody named is the row it always was"
+        );
         assert_eq!(
             JobPayload::from_row("ingest_inbox", &json).expect("round trips"),
             payload
+        );
+        // C1: who made it rides along, and a row from before C1 reads as nobody named.
+        let named = JobPayload::IngestInbox {
+            path: "uploads/ayse/bases/base-32mm.stl".to_owned(),
+            source_path: "bases/base-32mm.stl".to_owned(),
+            creator: Some("Fotis Mint".to_owned()),
+        };
+        assert_eq!(
+            JobPayload::from_row("ingest_inbox", &named.to_json()).expect("round trips"),
+            named
+        );
+        assert_eq!(
+            JobPayload::from_row(
+                "ingest_inbox",
+                &serde_json::json!({ "path": "bases/base-32mm.stl", "inbox": "uploads/ayse/bases/base-32mm.stl" })
+            )
+            .expect("an old row"),
+            JobPayload::IngestInbox {
+                path: "uploads/ayse/bases/base-32mm.stl".to_owned(),
+                source_path: "bases/base-32mm.stl".to_owned(),
+                creator: None,
+            }
         );
     }
 

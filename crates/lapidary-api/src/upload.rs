@@ -89,6 +89,10 @@ pub struct UploadFile {
 #[ts(export)]
 pub struct UploadManifest {
     pub files: Vec<UploadFile>,
+    /// Who made these, when the person said (C1): given to each part the upload files that has no creator. Only the
+    /// commit reads it.
+    #[serde(default)]
+    pub creator: Option<String>,
 }
 
 /// What the client has to do, per file, sorted into two answers (`DATA.md` §5.2).
@@ -415,7 +419,19 @@ pub async fn commit(
         return refusal;
     }
 
-    let jobs = match place_all(&state, library, &manifest.files, &user.username).await {
+    let creator = manifest
+        .creator
+        .as_deref()
+        .and_then(lapidary_db::creator_name);
+    let jobs = match place_all(
+        &state,
+        library,
+        &manifest.files,
+        &user.username,
+        creator.as_deref(),
+    )
+    .await
+    {
         Ok(jobs) => jobs,
         Err(response) => return response,
     };
@@ -432,6 +448,7 @@ async fn place_all(
     library: LibraryId,
     files: &[UploadFile],
     owner: &str,
+    creator: Option<&str>,
 ) -> Result<Vec<JobPayload>, Response> {
     let mut by_hash: Vec<(BlobHash, Vec<String>)> = Vec::new();
     for file in files {
@@ -483,7 +500,11 @@ async fn place_all(
                 .position(|(source_path, _)| *source_path == file.path)
                 .map(|at| placed.remove(at))
         })
-        .map(|(source_path, path)| JobPayload::IngestInbox { path, source_path })
+        .map(|(source_path, path)| JobPayload::IngestInbox {
+            path,
+            source_path,
+            creator: creator.map(str::to_owned),
+        })
         .collect())
 }
 

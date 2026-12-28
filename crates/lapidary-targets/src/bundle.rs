@@ -58,6 +58,10 @@ pub struct ManifestLibrary {
 pub struct ManifestPart {
     pub name: String,
     pub part_number: Option<String>,
+    /// Who made it (C1). Absent from every bundle written before, and left out when nobody is recorded, so the format
+    /// stays version 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
     pub source_path: String,
     pub tags: Vec<String>,
     pub sources: Vec<ManifestSource>,
@@ -478,6 +482,7 @@ mod tests {
                 .map(|(path, bytes)| ManifestPart {
                     name: (*path).to_owned(),
                     part_number: None,
+                    creator: None,
                     source_path: (*path).to_owned(),
                     tags: vec![],
                     sources: vec![],

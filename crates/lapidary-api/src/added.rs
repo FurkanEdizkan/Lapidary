@@ -19,7 +19,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use lapidary_core::LibraryId;
-use lapidary_db::{PgParts, PgSources, SourceRow};
+use lapidary_db::{PgCreators, PgParts, PgSources, SourceRow};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -70,6 +70,7 @@ pub struct LibrarySource {
     pub is_folder: bool,
     pub page_url: Option<String>,
     pub fetch_details: bool,
+    pub creator: Option<String>,
 }
 
 impl From<SourceRow> for LibrarySource {
@@ -80,6 +81,7 @@ impl From<SourceRow> for LibrarySource {
             path: row.path,
             page_url: row.page_url,
             fetch_details: row.fetch_details,
+            creator: row.creator,
         }
     }
 }
@@ -95,6 +97,9 @@ pub struct NewSourceRequest {
     /// Fetch the page's details for every part found under it.
     #[serde(default)]
     pub fetch_details: bool,
+    /// Who made what is under it (C1): given to every part filed from it that has no creator.
+    #[serde(default)]
+    pub creator: Option<String>,
 }
 
 /// `GET /api/storage/browse?path=` — one folder of the models folder.
@@ -230,19 +235,30 @@ pub async fn add_source(
     {
         return refused(StatusCode::BAD_REQUEST, &error.to_string());
     }
-    match PgSources(state.db)
+    let creator = body.creator.as_deref().and_then(lapidary_db::creator_name);
+    let row = match PgSources(state.db.clone())
         .add(
             library,
             &path,
             kind,
             page_url,
             body.fetch_details && page_url.is_some(),
+            creator.as_deref(),
         )
         .await
     {
-        Ok(row) => (StatusCode::CREATED, Json(LibrarySource::from(row))).into_response(),
-        Err(err) => internal_error(&err, "adding a source failed"),
+        Ok(row) => row,
+        Err(err) => return internal_error(&err, "adding a source failed"),
+    };
+    // A scan reads only what changed (A33), so what is already filed from here is given the creator now.
+    if let Some(creator) = creator.as_deref()
+        && let Err(err) = PgCreators(state.db)
+            .fill_under(library, &path, creator)
+            .await
+    {
+        return internal_error(&err, "giving an added folder's parts its creator failed");
     }
+    (StatusCode::CREATED, Json(LibrarySource::from(row))).into_response()
 }
 
 /// `POST /api/libraries/{library}/sources/{source}/pictures` — the body is one picture, for every
