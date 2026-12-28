@@ -374,6 +374,7 @@ export function SelectionBar({
   onRemove,
   onExport,
   onShare,
+  onSetCreator,
   note,
   onClear,
 }: {
@@ -381,6 +382,8 @@ export function SelectionBar({
   bulk: BulkProgress | null
   onMove: () => void
   onRemove: () => void
+  /** Who made the selection (C1). Absent where the parts are not the viewer's to change. */
+  onSetCreator?: () => void
   /** Share the selection (A4). Absent where the parts are not the viewer's to share. */
   onShare?: () => void
   /** A bundle of the selection: planned, then downloaded. */
@@ -423,6 +426,11 @@ export function SelectionBar({
         {onShare === undefined ? null : (
           <button type="button" className={button} disabled={count === 0 || busy} onClick={onShare}>
             {strings.sharing.action}
+          </button>
+        )}
+        {onSetCreator === undefined ? null : (
+          <button type="button" className={button} disabled={count === 0 || busy} onClick={onSetCreator}>
+            {strings.creator.set}
           </button>
         )}
         <button type="button" className={button} disabled={count === 0 || busy} onClick={onClear}>

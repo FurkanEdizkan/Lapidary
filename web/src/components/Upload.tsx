@@ -260,11 +260,16 @@ export function UploadButton({
   onFolder,
   busy,
   progress,
+  creator,
+  onCreator,
 }: {
   onFiles: () => void
   onFolder: () => void
   busy: boolean
   progress: UploadProgress | undefined
+  /** Who made the next upload's models (C1): optional, and cleared once that upload is sent. */
+  creator: string
+  onCreator: (creator: string) => void
 }) {
   const fraction = busy && progress !== undefined ? uploadFraction(progress) : null
   const anchor = { '--anchor': `--${UPLOAD_MENU}` } as CSSProperties
@@ -315,6 +320,17 @@ export function UploadButton({
           <span className="text-sm">{strings.toolbar.uploadAFolder}</span>
           <span className="text-xs text-[var(--color-muted)]">{strings.toolbar.uploadAFolderHint}</span>
         </button>
+        <label className="mt-1 flex flex-col gap-1 border-t border-[var(--color-border)] px-2.5 pt-2.5 pb-1.5 text-sm">
+          {strings.creator.whoMadeThese}
+          <input
+            value={creator}
+            maxLength={120}
+            onChange={(event) => onCreator(event.target.value)}
+            placeholder={strings.creator.placeholder}
+            className="rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-raised)] px-2 py-1 text-sm text-[var(--color-text)]"
+          />
+          <span className="text-xs text-[var(--color-muted)]">{strings.creator.uploadHint}</span>
+        </label>
       </div>
     </>
   )

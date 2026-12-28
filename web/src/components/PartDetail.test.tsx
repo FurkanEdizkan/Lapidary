@@ -569,6 +569,64 @@ test('adding a picture refreshes the grid as well as the gallery', async () => {
   vi.unstubAllGlobals()
 })
 
+/**
+ * C1: the owner sees "Creator not recorded" with an Add, which opens the field; the name is sent, and the part reads
+ * back with the creator's kept spelling. Anybody else reads it, or reads that it is not recorded.
+ */
+test('the owner adds a creator from "not recorded"; anybody else only reads it', async () => {
+  const puts: [string, unknown][] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push([url, JSON.parse(String(init.body))])
+        return { ok: true, status: 200, json: async () => ({ name: 'Loot Studios' }) }
+      }
+      return { ok: true, status: 200, json: async () => [] }
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={BRACKET} recordable />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
+  expect(screen.queryByLabelText(strings.creator.label)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: strings.creator.add }))
+  const field = screen.getByLabelText(strings.creator.label) as HTMLInputElement
+  fireEvent.change(field, { target: { value: ' loot studios ' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() => expect(puts).toEqual([[`/api/parts/${BRACKET.id}/creator`, { name: 'loot studios' }]]))
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, creator: 'Loot Studios' }} recordable />
+    </QueryClientProvider>,
+  )
+  expect(((await screen.findByLabelText(strings.creator.label)) as HTMLInputElement).value).toBe('Loot Studios')
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false, creator: 'Loot Studios' }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(`${strings.creator.label}: Loot Studios`)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: strings.creator.add })).toBeNull()
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: strings.creator.add })).toBeNull()
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
 /** A43, for the owner: the part number is typed on the part's page, by its owner, and nowhere else. */
 test('the owner sets the part number with a PUT; anybody else only reads it', async () => {
   const puts: [string, unknown][] = []

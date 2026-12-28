@@ -8,6 +8,7 @@ import type {
   ServerPort,
   ImportWorkers,
   SetImportWorkers,
+  SetCreator,
   SitesSwitch,
   NewPassword,
   NewPerson,
@@ -258,6 +259,21 @@ export async function setPartNumber(part: PartId, partNumber: string | null): Pr
       body: JSON.stringify({ partNumber }),
     }),
     strings.detail.partNumberRefused,
+  )
+}
+
+/**
+ * `PUT /api/parts/{id}/creator` — who made a part (C1), or `null` to clear it. The owner's only; the name is resolved
+ * among their creators, and the part reads back with the creator's kept spelling.
+ */
+export async function setCreator(part: PartId, name: string | null): Promise<FieldWritten> {
+  return fieldWritten(
+    await fetch(`/api/parts/${encodeURIComponent(part)}/creator`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name } satisfies SetCreator),
+    }),
+    strings.creator.refused,
   )
 }
 
@@ -1378,11 +1394,12 @@ export async function putChunk(
 export async function commitUpload(
   library: LibraryId,
   files: UploadFile[],
+  creator?: string,
 ): Promise<ScanAccepted> {
   const response = await fetch(`/api/libraries/${encodeURIComponent(library)}/uploads/commit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files } satisfies UploadManifest),
+    body: JSON.stringify({ files, ...(creator === undefined ? {} : { creator }) } satisfies UploadManifest),
   })
   // `refusal` reads the body only on a 400, which it then throws, so `accepted` still has one
   // to read on every other answer.

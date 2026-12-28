@@ -63,6 +63,7 @@ export function ImportDialog({
   const [path, setPath] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [pageUrl, setPageUrl] = useState('')
+  const [creator, setCreator] = useState('')
   const [fetchDetails, setFetchDetails] = useState<boolean | null>(null)
   const [pictures, setPictures] = useState<File[]>([])
   const [note, setNote] = useState<string | null>(null)
@@ -77,12 +78,14 @@ export function ImportDialog({
   const add = useMutation({
     mutationFn: async (paths: string[]) => {
       const page = pageUrl.trim()
+      const by = creator.trim()
       added.current = []
       for (const at of paths) {
         const source = await addSource(library, {
           path: at,
           pageUrl: page === '' ? null : page,
           fetchDetails: page !== '' && fetching,
+          ...(by === '' ? {} : { creator: by }),
         })
         added.current.push(at)
         for (const picture of pictures) await addSourcePicture(library, source.id, picture)
@@ -94,6 +97,7 @@ export function ImportDialog({
       setPicked([])
       setPictures([])
       setPageUrl('')
+      setCreator('')
     },
     onError: (error) => {
       const went = added.current
@@ -203,6 +207,17 @@ export function ImportDialog({
             className="rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-raised)] px-2 py-1.5 text-sm text-[var(--color-text)]"
           />
           <span className="text-[11px] text-[var(--color-muted)]">{strings.addModels.pageHint}</span>
+        </label>
+        <label className={FIELD_LABEL}>
+          {strings.creator.whoMadeThese}
+          <input
+            value={creator}
+            maxLength={120}
+            onChange={(event) => setCreator(event.target.value)}
+            placeholder={strings.creator.placeholder}
+            className="rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-raised)] px-2 py-1.5 text-sm text-[var(--color-text)]"
+          />
+          <span className="text-[11px] text-[var(--color-muted)]">{strings.creator.importHint}</span>
         </label>
         {/*
           No raw native widget (DESIGN.md § Dialogs): the input is visually hidden and keeps its label, and the

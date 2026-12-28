@@ -101,6 +101,26 @@ function openImport(
   return invalidate
 }
 
+/** C1: who made what is added goes with each path, trimmed, and is not sent when nobody said. */
+test('who made these is sent with each path added, and only when given', async () => {
+  const bodies: unknown[] = []
+  openImport((url, init) => {
+    if (url.endsWith('/sources')) bodies.push(JSON.parse(String(init?.body)))
+    return json(201, { id: `s${bodies.length}`, path: 'x', isFolder: true, pageUrl: null, fetchDetails: false, creator: null })
+  })
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Gridfinity') }))
+  fireEvent.change(screen.getByLabelText(strings.creator.whoMadeThese, { exact: false }), { target: { value: ' Zack Freedman ' } })
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(1) }))
+  await waitFor(() => expect(bodies).toHaveLength(1))
+  expect(bodies[0]).toMatchObject({ path: 'Gridfinity', creator: 'Zack Freedman' })
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: strings.addModels.select('Voron') }))
+  expect((screen.getByLabelText(strings.creator.whoMadeThese, { exact: false }) as HTMLInputElement).value).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: strings.addModels.add(1) }))
+  await waitFor(() => expect(bodies).toHaveLength(2))
+  expect(bodies[1]).not.toHaveProperty('creator')
+})
+
 test('an add the server fails on without a sentence says so in words, and shows what was added before it', async () => {
   let adds = 0
   const invalidate = openImport(() => {

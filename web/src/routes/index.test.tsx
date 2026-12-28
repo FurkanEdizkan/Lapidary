@@ -204,6 +204,8 @@ function stubFetch(routes: {
   retry?: () => Promise<StubResponse>;
   failures?: () => Promise<StubResponse>;
   partRemove?: (url?: string) => Promise<StubResponse>;
+  /** `PUT /api/parts/{id}/creator` (C1). */
+  partCreator?: (url: string, init?: { method?: string; body?: string }) => Promise<StubResponse>;
   blob?: () => Promise<StubResponse>;
   /** The library's saved filters: listed by GET, saved by POST, removed by DELETE. */
   filters?: (url: string, init?: { method?: string; body?: string }) => Promise<StubResponse>;
@@ -214,6 +216,8 @@ function stubFetch(routes: {
     if (url.endsWith("/bundle/plan")) return (routes.bundlePlan ?? pending)();
     if (init?.method === "DELETE" && url.startsWith("/api/parts/"))
       return (routes.partRemove ?? pending)(url);
+    if (init?.method === "PUT" && url.startsWith("/api/parts/") && url.endsWith("/creator"))
+      return (routes.partCreator ?? pending)(url, init);
     // Above the batch rule further down, which every job route contains.
     if (url.includes("/jobs/") && url.includes("/retry")) return (routes.retry ?? pending)();
     if (url.includes("/jobs/") && url.includes("/failed")) return (routes.failures ?? pending)();
@@ -1992,6 +1996,32 @@ test("a second upload while one is running is refused with a sentence, not start
 
   expect(await screen.findByText(strings.upload.busy)).toBeDefined();
   expect(uploadFiles).toHaveBeenCalledTimes(1);
+  vi.mocked(uploadFiles).mockReset();
+});
+
+/** C1: who made these, typed in the Upload menu, goes with the next upload only, trimmed, and the field clears. */
+test("the Upload menu's creator goes with the next upload and no later one", async () => {
+  vi.mocked(uploadFiles).mockReset();
+  vi.mocked(uploadFiles).mockResolvedValue({ accepted: { batchId: UPLOAD_BATCH_ID, queued: 0 }, alreadyHere: 1 });
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  await waitFor(() => expect(document.querySelector("input[webkitdirectory]")).not.toBeNull());
+  const pick = (name: string) =>
+    fireEvent.change(document.querySelector("input[webkitdirectory]") as HTMLInputElement, {
+      target: { files: [new File(["solid lancer\nendsolid lancer\n"], name)] },
+    });
+  const field = screen.getByLabelText(strings.creator.whoMadeThese, { exact: false }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: " Loot Studios " } });
+
+  pick("knight-lancer-32mm.stl");
+  await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(uploadFiles).mock.calls[0]?.[3]).toBe("Loot Studios");
+  expect(field.value).toBe("");
+  await screen.findByText(strings.upload.nothingToDo);
+
+  pick("knight-base-32mm.stl");
+  await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(uploadFiles).mock.calls[1]?.[3]).toBeUndefined();
   vi.mocked(uploadFiles).mockReset();
 });
 
@@ -4022,6 +4052,45 @@ test("deleting a selection reports the part that failed and keeps it selected", 
   ).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledWith(`/api/parts/${MOTOR_MOUNT.id}`, { method: "DELETE" });
   expect(fetchMock).toHaveBeenCalledWith(`/api/parts/${HEX_NUT.id}`, { method: "DELETE" });
+  expect(screen.getByText(strings.selection.count(1))).toBeTruthy();
+});
+
+/** C1: Set creator names one creator for every selected part, one request each, and a refusal is said per part. */
+test("setting the creator of a selection asks for a name and sends it for each part", async () => {
+  const sent: [string, unknown][] = [];
+  stubFetch({
+    healthz: ok(HEALTHY),
+    parts: ok(page([MOTOR_MOUNT, HEX_NUT])),
+    partCreator: async (url, init) => {
+      sent.push([url, JSON.parse(String(init?.body))]);
+      return url.includes(HEX_NUT.id)
+        ? { ok: false, status: 404, json: async () => ({ message: "There is no model with that id." }) }
+        : { ok: true, status: 200, json: async () => ({ name: "Loot Studios" }) };
+    },
+  });
+  renderIndex();
+  fireEvent.click(await screen.findByRole("button", { name: strings.selection.toggle }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: strings.selection.selectPart(MOTOR_MOUNT.name) }),
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: strings.selection.selectPart(HEX_NUT.name) }));
+  fireEvent.click(screen.getByRole("button", { name: strings.creator.set }));
+  const dialog = await screen.findByRole("dialog", { name: strings.creator.setTitle(2) });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: strings.creator.label }), {
+    target: { value: "  loot studios " },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: strings.creator.set }));
+
+  expect(
+    await screen.findByText(strings.selection.failure(HEX_NUT.name, "There is no model with that id.")),
+  ).toBeTruthy();
+  expect(sent).toEqual(
+    expect.arrayContaining([
+      [`/api/parts/${MOTOR_MOUNT.id}/creator`, { name: "loot studios" }],
+      [`/api/parts/${HEX_NUT.id}/creator`, { name: "loot studios" }],
+    ]),
+  );
+  expect(sent).toHaveLength(2);
   expect(screen.getByText(strings.selection.count(1))).toBeTruthy();
 });
 
