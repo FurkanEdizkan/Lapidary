@@ -4209,6 +4209,7 @@ Each goal's Record, in `docs/goals/`, has its measurements; this is the wave's l
 |---|---|---|
 | H2 | `7803ade` | Nothing written over a file (rename-noreplace, else a hard link, else a refusal); an import's changed bytes land beside the old; picture blobs counted by the reaper; `Role` and the unscoped ingest route out; the parse budget taken before a file is read; link downloads and bundles streamed, never held whole |
 | H1 | `1781cbd` | A member lands in their own library: the session names it, every page's fallback asks for it, and a rig `member` flow signs in as a second person |
+| C1 | `4db5170` | Creators: one per person per name, unified across sites and found by search; filled from link pages, added folders, uploads and bundles; set on the part page or for a selection; backfilled from link-import paths (0071). Also fixed: the api's facets timing out at 19k parts, by planning each statement for its values |
 
 ## Phase 7 — Build graph
 
