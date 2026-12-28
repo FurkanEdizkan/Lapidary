@@ -118,11 +118,11 @@ echo "== stack.sh still defines every function it needs"
 # embeds whole python programs in heredocs and quoted spans, and every attempt to infer calls from them
 # produced more false positives than findings. A list catches the thing that actually goes wrong — a helper
 # disappearing under an edit to its neighbour — and costs one line when a helper is added.
-for fn in die refuse note ask_owner lane_var assert_project compose or_none free_gb ram_gib field json \
-  sql seed_check holds counter wait_for until_true settle chown_store remove_store ingest_fingerprint write_env verify_ports \
+for fn in die refuse note ask_owner lane_var assert_project compose or_none free_gb ram_gib field json curl \
+  sign_in_rig rig_cookie noise_png sql seed_check holds counter wait_for until_true settle chown_store remove_store ingest_fingerprint write_env verify_ports \
   build_ingest_tree check_worker_sees_ingest library_named upload_file seed_picture \
   tag_borrowed_images untag_borrowed_images \
-  cmd_build cmd_up cmd_seed cmd_drive cmd_down cmd_status; do
+  cmd_build cmd_up cmd_seed cmd_drive cmd_down cmd_status cmd_roundtrip; do
   if grep -qE "^$fn\(\) \{" "$HERE/stack.sh"; then
     pass=$((pass + 1))
   else
@@ -132,8 +132,8 @@ done
 # And the list is the whole list: a function defined and not named here would be one this check cannot
 # protect, which is how the four helpers it was written for came to be deleted in the first place.
 defined=$(grep -cE '^[a-z_]+\(\) \{' "$HERE/stack.sh")
-if [ "$defined" = 37 ]; then ok "all 37 of stack.sh's functions are defined, and 37 is all there are"
-else no "stack.sh defines $defined functions and this check names 37 — add the new one to the list above"; fi
+if [ "$defined" = 42 ]; then ok "all 42 of stack.sh's functions are defined, and 42 is all there are"
+else no "stack.sh defines $defined functions and this check names 42 — add the new one to the list above"; fi
 
 # `skew-stl.py` is gone, and with it the block that stood here.
 #
@@ -272,6 +272,85 @@ for pair in 'a 34000 34080 34081 34082' 'b 34100 34180 34181 34182' 'c 34200 342
   else
     no "AS=$1: exit $code, and status said $(grep -m1 '^ports' "$WORK/out.txt" || echo nothing)"
   fi
+done
+
+echo "== install.sh: arguments, and where a backup reads from"
+# install.sh drives the owner's own installation, so these run it against a pretend compose: a `docker` that
+# answers `compose config` from a file and the database's one query from another, and a `podman` that is not
+# there. Nothing here can reach a container.
+if bash -n "$ROOT/install.sh"; then ok "bash -n install.sh"; else no "bash -n install.sh"; fi
+FAKE=$WORK/install
+mkdir -p "$FAKE/bin" "$FAKE/chosen-models"
+cat > "$FAKE/bin/docker" <<'EOF'
+#!/bin/sh
+echo "CALLED: docker $*" >> "$FAKE/calls.log"
+case " $* " in
+  *" version "*) exit 0 ;;
+  *" config --images "*) echo docker.io/library/postgres:18; exit 0 ;;
+  *" config "*) cat "$FAKE/config.yaml"; exit 0 ;;
+  *" up -d db "*) exit 0 ;;
+  *pg_isready*) exit 0 ;;
+  *psql*)
+    query=$(cat)
+    case $query in
+      *"'models_dir'"*) cat "$FAKE/models_dir" ;;
+      *"'store_dir'"*) cat "$FAKE/store_dir" ;;
+      *) echo 0 ;;
+    esac
+    exit 0
+    ;;
+esac
+exit 1
+EOF
+printf '#!/bin/sh\nexit 1\n' > "$FAKE/bin/podman"
+chmod +x "$FAKE/bin/docker" "$FAKE/bin/podman"
+: > "$FAKE/env"
+compose_config() { # what deploy/.env fixes for the models folder ('' for nothing)
+  cat > "$FAKE/config.yaml" <<EOF
+name: lapidary
+services:
+  app:
+    environment:
+      LAPIDARY_HOST_INGEST_ROOT: "$1"
+      LAPIDARY_HOST_STORAGE_ROOT: ""
+    volumes:
+      - type: bind
+        source: /srv/lapidary/storage
+        target: /var/lib/lapidary
+      - type: bind
+        source: ${1:-/srv/lapidary/models}
+        target: /models
+EOF
+}
+run_install() {
+  : > "$FAKE/calls.log"
+  PATH="$FAKE/bin:$PATH" FAKE=$FAKE LAPIDARY_ENV_FILE=$FAKE/env "$ROOT/install.sh" "$@" > "$FAKE/out.txt" 2>&1
+  echo $?
+}
+saved() { printf '%s' "$1" > "$FAKE/models_dir"; : > "$FAKE/store_dir"; }
+
+compose_config /mnt/fixed; saved "$FAKE/chosen-models"
+[ "$(run_install paths)" = 0 ] && grep -qx 'models=/mnt/fixed' "$FAKE/out.txt" &&
+  ok "a folder deploy/.env fixes wins over one chosen in Settings" ||
+  { cat "$FAKE/out.txt"; no "a folder deploy/.env fixes wins over one chosen in Settings"; }
+compose_config ''; saved "$FAKE/chosen-models"
+[ "$(run_install paths)" = 0 ] && grep -qx "models=$FAKE/chosen-models" "$FAKE/out.txt" &&
+  grep -qx 'store=/srv/lapidary/storage' "$FAKE/out.txt" &&
+  ok "else the folder chosen in Settings, and the mount for what was not chosen" ||
+  { cat "$FAKE/out.txt"; no "else the folder chosen in Settings, and the mount for what was not chosen"; }
+compose_config ''; saved ''
+[ "$(run_install paths)" = 0 ] && grep -qx 'models=/srv/lapidary/models' "$FAKE/out.txt" &&
+  ok "else the deployment's mount" || { cat "$FAKE/out.txt"; no "else the deployment's mount"; }
+compose_config ''; saved /nowhere/models
+[ "$(run_install backup "$FAKE/never")" = 1 ] && grep -q '/nowhere/models, is not there' "$FAKE/out.txt" &&
+  [ ! -e "$FAKE/never" ] && [ ! -e "$FAKE/never.partial" ] &&
+  ok "a chosen folder that is not there stops a backup before anything is written" ||
+  { cat "$FAKE/out.txt"; no "a chosen folder that is not there stops a backup before anything is written"; }
+for args in "nonsense" "restore" "backup a b" "upgrade now" "restore a --no"; do
+  # shellcheck disable=SC2086
+  if [ "$(run_install $args)" = 2 ] && ! grep -q ' compose .* \(up\|exec\|stop\|run\)' "$FAKE/calls.log"; then
+    ok "install.sh $args: refused, nothing run"
+  else no "install.sh $args was not refused before running anything"; cat "$FAKE/out.txt"; fi
 done
 
 echo "== no bare compose call anywhere in the rig"

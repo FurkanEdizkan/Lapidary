@@ -137,3 +137,6 @@ ds-bundle/
 # ---------------------------------------------------------------------------
 .lane.env
 .claude/settings.local.json
+
+# install.sh backup (H3): a database dump, Lapidary's files and a copy of deploy/.env. Never committed.
+backups/

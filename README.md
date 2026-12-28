@@ -103,6 +103,34 @@ library, and sees only their own models and the ones shared with them.
 Lapidary reads every model where it is and never deletes one: removing a model moves its file
 into `_removed/` in the models folder. `deploy/.env.example` documents every setting.
 
+### Backup, restore and upgrade
+
+```sh
+./install.sh backup                  # into backups/lapidary-<date>/
+./install.sh restore backups/lapidary-20261228-101500
+./install.sh upgrade                 # a backup, then this version built and started
+```
+
+A backup is a folder of five files: `db.dump` (the database: accounts, libraries, categories, tags, picture
+order), `store.tar` (Lapidary's own files: pictures and everything it made), `own.tar` (the `uploads/`, `imports/`
+and `examples/` folders in your models folder, where uploaded and link-imported models live and nowhere else), a
+copy of `deploy/.env`, and `manifest.txt` with each file's sha256. It never holds your own models, `_removed/`, or an
+upload still being sent: your models stay where they are and are yours to back up. Lapidary stops while the
+database is copied and starts again afterwards; the database alone is enough, so a backup also works when the app
+container is gone.
+
+**Restore** checks every file against the manifest, and refuses a backup from a newer Lapidary, before it changes
+anything. It then asks (or takes `--yes`), backs up what is there now into `backups/`, replaces the database, and
+puts back the files that are missing. A file that is already there is never replaced. The password in
+`deploy/.env` stays the one your database was made with; the backup's copy of it is for reference.
+
+**On another machine,** check out the same version, run `./install.sh` once, then restore. If the backup names a
+models folder or a store chosen in Settings that does not exist here, the files go to the deployment's own folders
+instead, with a warning; choose the right folder in Settings afterwards.
+
+**Upgrade** takes a backup first and prints how to go back. Lapidary also refuses to start on a database from a
+newer version, and says which.
+
 ### Two containers
 
 `db` (stock Postgres 18) and `app`:

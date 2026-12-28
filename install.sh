@@ -1,15 +1,32 @@
 #!/usr/bin/env bash
-# Lapidary in one command (A8): ./install.sh
+# Lapidary in one command (A8), and its backups (H3).
 #
-# Writes deploy/.env the first time (a random database password, and on macOS or Windows your home
-# folder as what the setup wizard may browse), builds and starts Lapidary with Podman or Docker, and
-# prints the address and the setup code. Everything after that is in the browser. Run it again to
-# rebuild and restart; an existing deploy/.env is never overwritten.
+#   ./install.sh                        build and start; the first time, write deploy/.env
+#   ./install.sh backup [folder]        the database, Lapidary's store and its own folders, into backups/
+#   ./install.sh restore <folder> [--yes]   put a backup back, after taking one of what is there now
+#   ./install.sh upgrade                a backup, then build and start this version
+#   ./install.sh paths                  where the store and the models folder are, as a backup reads them
+#
+# The first run writes deploy/.env (a random database password, and on macOS or Windows your home folder as what
+# the setup wizard may browse), builds and starts Lapidary with Podman or Docker, and prints the address and the
+# setup code. Everything after that is in the browser. Run it again to rebuild and restart; an existing deploy/.env
+# is never overwritten.
+#
+# A backup never holds your own models, `_removed/`, or uploads still being sent, and nothing here ever runs
+# `down -v` or removes a volume. COMPOSE_PROJECT_NAME and LAPIDARY_ENV_FILE aim it at another installation of the
+# same checkout; the rig's round trip uses both.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 say() { printf '%s\n' "$*"; }
-die() { say "install.sh: $*" >&2; exit 1; }
+die() {
+  say "install.sh: $*" >&2
+  exit 1
+}
+usage() {
+  say "usage: ./install.sh [backup [folder] | restore <folder> [--yes] | upgrade | paths]" >&2
+  exit 2
+}
 
 if command -v podman > /dev/null 2>&1 && podman compose version > /dev/null 2>&1; then
   compose=(podman compose)
@@ -19,10 +36,240 @@ else
   die "neither Podman nor Docker with compose is installed. Install one (podman.io or docker.com), then run ./install.sh again."
 fi
 
-env=deploy/.env
-if [ -f "$env" ]; then
-  say "Keeping the settings in $env."
-else
+env=${LAPIDARY_ENV_FILE:-deploy/.env}
+dc() { "${compose[@]}" --env-file "$env" -f deploy/compose.yaml "$@"; }
+need_env() { [ -f "$env" ] || die "$env does not exist, so there is no installation here yet. Run ./install.sh first."; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+stamp() { date +%Y%m%d-%H%M%S; }
+absolute() { (cd "$1" && pwd); }
+
+# --------------------------------------------------------------------------------------------------
+# What compose and the database say
+
+config() { dc config 2> /dev/null; }
+project() { config | sed -n 's/^name: //p' | head -1; }
+# The host folder the app mounts at $1, as compose resolves it (relative paths are against deploy/).
+mount_source() {
+  config | awk -v want="$1" '
+    $1 == "source:" { src = $0; sub(/^[[:space:]]*source:[[:space:]]*/, "", src); gsub(/^"|"$/, "", src) }
+    $1 == "target:" { t = $0; sub(/^[[:space:]]*target:[[:space:]]*/, "", t); if (t == want) { print src; exit } }'
+}
+# The value compose gives the app's environment variable $1; empty when deploy/.env leaves it unset.
+app_env() {
+  config | awk -v want="$1:" '$1 == want { v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); gsub(/^"|"$/, "", v); print v; exit }'
+}
+# The postgres image the database runs, which also does every tar and checksum here: the same GNU tar on every
+# machine, and nothing new to download.
+tool_image() { dc config --images 2> /dev/null | grep -m1 postgres || die "could not find the database's image in deploy/compose.yaml."; }
+tool() { "${compose[0]}" run --rm --user "$(id -u):$(id -g)" "$@"; }
+
+db_up() {
+  dc up -d db > /dev/null 2>&1 || die "could not start the database. See: ${compose[*]} -f deploy/compose.yaml logs db"
+  for _ in $(seq 1 60); do
+    dc exec -T db sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' 2> /dev/null && return 0
+    sleep 1
+  done
+  die "the database did not become ready within a minute. See: ${compose[*]} -f deploy/compose.yaml logs db"
+}
+# One query, answered as plain text. The only SQL outside lapidary-db, because a backup has to work with no app
+# container at all — an installation whose image is gone, or one about to be upgraded.
+query() { printf '%s\n' "$1" | dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAqX -v ON_ERROR_STOP=1'; }
+setting() {
+  query "SELECT CASE WHEN to_regclass('instance_setting') IS NULL THEN '' ELSE coalesce((SELECT value #>> '{}' FROM instance_setting WHERE key = '$1'), '') END"
+}
+schema() {
+  query "SELECT CASE WHEN to_regclass('_sqlx_migrations') IS NULL THEN 0 ELSE (SELECT coalesce(max(version), 0) FROM _sqlx_migrations) END"
+}
+app_running() { dc ps --status running -q app 2> /dev/null || true; }
+
+# Where Lapidary keeps $1 (store or models), in the order the server decides it (models_dir::first): the folder
+# deploy/.env fixes, else the one chosen in the wizard or Settings, else the deployment's mount. A chosen folder that
+# is not there stops a backup ($2 = strict), which would otherwise save an empty one; a restore ($2 = lenient), on
+# another machine say, falls back to the mount as the server does, and says so.
+folder() {
+  local target variable key saved
+  case $1 in
+    store) target=/var/lib/lapidary variable=LAPIDARY_HOST_STORAGE_ROOT key=store_dir ;;
+    models) target=/models variable=LAPIDARY_HOST_INGEST_ROOT key=models_dir ;;
+  esac
+  if [ -z "$(app_env "$variable")" ]; then
+    saved=$(setting "$key")
+    if [ -n "$saved" ] && [ -d "$saved" ]; then
+      printf '%s\n' "$saved"
+      return 0
+    elif [ -n "$saved" ] && [ "$2" = strict ]; then
+      die "the $1 folder chosen in Settings, $saved, is not there. Mount it, or choose another in Settings, then back up again. Nothing was written."
+    elif [ -n "$saved" ]; then
+      say "The $1 folder this backup was taken from, $saved, is not on this machine; using the deployment's own instead. Choose the right one in Settings afterwards." >&2
+    fi
+  fi
+  mount_source "$target"
+}
+
+newest_migration() {
+  find crates/lapidary-db/migrations -name '[0-9]*_*.sql' | sed 's|.*/0*\([0-9][0-9]*\)_.*|\1|' | sort -n | tail -1
+}
+
+# The address the app reports, from its log since $1 — not an earlier start's line, which a stop and start leaves in
+# the log and which would report a crashing app as running.
+wait_for_address() {
+  local url=''
+  for _ in $(seq 1 120); do
+    url=$(dc logs --since "$1" app 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o 'Lapidary is at http://[^ ]*' | tail -1 | sed 's/Lapidary is at //') || true
+    [ -n "$url" ] && break
+    sleep 1
+  done
+  if [ -z "$url" ]; then
+    dc logs --since "$1" --tail 5 app 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' >&2 || true
+    die "Lapidary did not report its address within two minutes; its last lines are above. See: ${compose[*]} -f deploy/compose.yaml logs app"
+  fi
+  printf '%s\n' "$url"
+}
+
+# --------------------------------------------------------------------------------------------------
+# backup
+
+# $3 in $2, a tar of the names after it under $1; an empty one when $1 is not there yet. POSIX (pax) format,
+# because GNU's own keeps a modification time to the second, and Lapidary refuses to serve an upload or an import
+# whose time is not the nanosecond it was indexed with: restored from a GNU tar, every one of them would answer
+# "changed on disk".
+tar_of() {
+  local from=$1 to=$2 name=$3
+  shift 3
+  if [ ! -d "$from" ] || [ $# -eq 0 ]; then
+    tool -v "$to:/to" "$image" tar -cf "/to/$name" --files-from /dev/null
+  else
+    tool -v "$from:/from:ro" -v "$to:/to" "$image" tar --format=posix -C /from -cf "/to/$name" "$@"
+  fi
+}
+
+# The checksums of a backup's four files, as `sha256sum` prints them.
+sums() { tool -v "$1:/b:ro" -w /b "$image" sha256sum db.dump store.tar own.tar env; }
+
+backup() {
+  need_env
+  local dir=${1:-backups/lapidary-$(stamp)}
+  [ ! -e "$dir" ] || die "$dir is already there. Name another folder."
+  db_up
+  local store models level
+  store=$(folder store strict)
+  models=$(folder models strict)
+  level=$(schema)
+  image=$(tool_image)
+  say "Backing up $(project): its database (migration $level), the store at $store, and Lapidary's own folders in $models."
+
+  # Global, not local: the trap below reads them after a `die` deep inside.
+  part="$dir.partial"
+  mkdir -p "$(dirname "$dir")"
+  (umask 077 && mkdir "$part")
+  part=$(absolute "$part")
+  was_running=$(app_running)
+  # The app is stopped so the dump and the files agree, and started again however this ends.
+  trap 'rm -rf "$part"; [ -z "$was_running" ] || dc start app > /dev/null 2>&1 || true' EXIT
+  [ -z "$was_running" ] || dc stop app > /dev/null
+
+  dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$part/db.dump"
+  tar_of "$store" "$part" store.tar .
+  local own=()
+  for top in uploads imports examples; do
+    [ -d "$models/$top" ] && own+=("$top")
+  done
+  tar_of "$models" "$part" own.tar ${own[@]+"${own[@]}"}
+  cp "$env" "$part/env"
+  chmod 600 "$part/env"
+  {
+    say "format=lapidary-backup 1"
+    say "date=$(now)"
+    say "source=$(git describe --always --dirty 2> /dev/null || say unknown)"
+    say "schema=$level"
+    say "project=$(project)"
+    say "store=$store"
+    say "models=$models"
+    sums "$part"
+  } > "$part/manifest.txt"
+  chmod 600 "$part/manifest.txt"
+
+  trap - EXIT
+  [ -z "$was_running" ] || dc start app > /dev/null
+  mv "$part" "$dir"
+  say "Backed up to $(absolute "$dir") ($(du -sh "$dir" | cut -f1))."
+}
+
+# --------------------------------------------------------------------------------------------------
+# restore
+
+restore() {
+  local dir=$1 sure=$2
+  need_env
+  [ -f "$dir/manifest.txt" ] || die "$dir holds no manifest.txt, so it is not a Lapidary backup. Nothing was changed."
+  grep -qx 'format=lapidary-backup 1' "$dir/manifest.txt" || die "$dir/manifest.txt is not one this version reads. Nothing was changed."
+  dir=$(absolute "$dir")
+  image=$(tool_image)
+
+  # Every file checked before anything is touched.
+  local expected actual
+  expected=$(grep -E '^[0-9a-f]{64}  ' "$dir/manifest.txt") || die "$dir/manifest.txt lists no checksums. Nothing was changed."
+  actual=$(sums "$dir" 2> /dev/null) || die "$dir is missing one of db.dump, store.tar, own.tar and env. Nothing was changed."
+  [ "$expected" = "$actual" ] || die "$dir does not match its manifest, so a file in it changed or was cut short. Nothing was changed."
+
+  local level newest
+  level=$(sed -n 's/^schema=//p' "$dir/manifest.txt")
+  newest=$(newest_migration)
+  [ "${level:-0}" -le "${newest:-0}" ] || die "this backup was taken by a newer Lapidary: its database is at migration $level, and this checkout knows up to $newest. Install that version, then restore. Nothing was changed."
+
+  db_up
+  local target taken
+  target=$(project)
+  taken=$(sed -n 's/^date=//p' "$dir/manifest.txt")
+  if [ "$sure" != yes ]; then
+    say "This replaces the database of $target with the backup taken $taken, and adds its files where none are."
+    printf 'A backup of what is there now is taken first. Type yes to go on: '
+    local answer=''
+    read -r answer < /dev/tty || true
+    [ "$answer" = yes ] || die "nothing was changed."
+  fi
+
+  local safety
+  safety="backups/lapidary-$(stamp)-before-restore"
+  say "First, a backup of what is there now."
+  backup "$safety"
+
+  local since
+  was_running=$(app_running)
+  trap '[ -z "$was_running" ] || dc start app > /dev/null 2>&1 || true' EXIT
+  [ -z "$was_running" ] || dc stop app > /dev/null
+  dc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+  dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < "$dir/db.dump" ||
+    die "the database did not restore; the backup taken just now, $(absolute "$safety"), has what was there."
+
+  # The folders the restored database names, and nothing written over a file that is already there.
+  local store models
+  store=$(folder store lenient)
+  models=$(folder models lenient)
+  mkdir -p "$store" "$models"
+  tool -v "$store:/to" -v "$dir:/from:ro" "$image" tar -C /to --skip-old-files -xf /from/store.tar
+  tool -v "$models:/to" -v "$dir:/from:ro" "$image" tar -C /to --skip-old-files -xf /from/own.tar
+
+  trap - EXIT
+  if [ -n "$was_running" ]; then
+    since=$(now)
+    dc start app > /dev/null
+    say "Lapidary is running again: $(wait_for_address "$since")"
+  else
+    say "Start Lapidary with ./install.sh."
+  fi
+  say "Restored $dir into $target. What was there before is in $(absolute "$safety")."
+}
+
+# --------------------------------------------------------------------------------------------------
+# install and upgrade
+
+write_env() {
+  if [ -f "$env" ]; then
+    say "Keeping the settings in $env."
+    return 0
+  fi
+  local password
   password=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32 || true)
   [ ${#password} -eq 32 ] || die "could not make a database password from /dev/urandom."
   sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$password/" deploy/.env.example > "$env"
@@ -34,30 +281,71 @@ else
   esac
   chmod 600 "$env"
   say "Wrote $env with a new database password."
-fi
+}
 
-say "Building and starting Lapidary with ${compose[0]}; the first build takes a few minutes."
-"${compose[@]}" --env-file "$env" -f deploy/compose.yaml up -d --build
+start() {
+  local since url code
+  say "Building and starting Lapidary with ${compose[0]}; the first build takes a few minutes."
+  since=$(now)
+  dc up -d --build
+  url=$(wait_for_address "$since")
+  code=$(dc logs --since "$since" app 2> /dev/null | grep -o 'setup_code=[A-Z0-9-]*' | tail -1 | sed 's/setup_code=//') || true
+  say ""
+  say "Lapidary is running: $url"
+  if [ -n "$code" ]; then
+    say "Open it and enter the setup code: $code"
+  else
+    say "It is already set up: open it and sign in."
+  fi
+  case "$(uname -s)" in
+    Darwin | MINGW* | MSYS* | CYGWIN*)
+      say "Docker Desktop: turn on host networking (Settings > Resources > Network) if the address does not open."
+      ;;
+  esac
+}
 
-logs() { "${compose[@]}" --env-file "$env" -f deploy/compose.yaml logs app 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
-url=''
-for _ in $(seq 1 120); do
-  url=$(logs | grep -o 'Lapidary is at http://[^ ]*' | tail -1 | sed 's/Lapidary is at //') || true
-  [ -n "$url" ] && break
-  sleep 1
-done
-[ -n "$url" ] || die "Lapidary did not report its address within two minutes. See: ${compose[*]} -f deploy/compose.yaml logs app"
-code=$(logs | grep -o 'setup_code=[A-Z0-9-]*' | tail -1 | sed 's/setup_code=//') || true
+upgrade() {
+  need_env
+  local dir level
+  dir="backups/lapidary-$(stamp)-before-upgrade"
+  backup "$dir"
+  level=$(sed -n 's/^schema=//p' "$dir/manifest.txt")
+  start
+  say "The backup taken first is $dir. To go back: check out the version you ran before (its database was at migration $level), then ./install.sh restore $dir --yes"
+}
 
-say ""
-say "Lapidary is running: $url"
-if [ -n "$code" ]; then
-  say "Open it and enter the setup code: $code"
-else
-  say "It is already set up: open it and sign in."
-fi
-case "$(uname -s)" in
-  Darwin | MINGW* | MSYS* | CYGWIN*)
-    say "Docker Desktop: turn on host networking (Settings > Resources > Network) if the address does not open."
+paths() {
+  need_env
+  db_up
+  say "project=$(project)"
+  say "models=$(folder models strict)"
+  say "store=$(folder store strict)"
+}
+
+case "${1:-}" in
+  '')
+    write_env
+    start
     ;;
+  backup)
+    [ $# -le 2 ] || usage
+    backup "${2:-}"
+    ;;
+  restore)
+    [ $# -ge 2 ] && [ $# -le 3 ] || usage
+    case "${3:-}" in
+      '') restore "$2" no ;;
+      --yes) restore "$2" yes ;;
+      *) usage ;;
+    esac
+    ;;
+  upgrade)
+    [ $# -eq 1 ] || usage
+    upgrade
+    ;;
+  paths)
+    [ $# -eq 1 ] || usage
+    paths
+    ;;
+  *) usage ;;
 esac
