@@ -67,7 +67,9 @@ services:
       LAPIDARY_PORT: ${LAPIDARY_PORT:-}
       LAPIDARY_LOG: ${LAPIDARY_LOG:-info}
       # Who Lapidary runs as (A7). Unset, the owner of this deploy/ folder: whoever installed it, so it
-      # reaches the folders they can and what it writes is theirs. deploy/entrypoint.sh decides.
+      # reaches the folders they can as themselves (not through their other groups, which it drops) and
+      # what it writes is theirs. Set both, or neither: with the uid unset, the gid is deploy/'s owner's
+      # too. deploy/entrypoint.sh decides.
       LAPIDARY_UID: ${LAPIDARY_UID:-}
       LAPIDARY_GID: ${LAPIDARY_GID:-}
       # The browser app, built into the image by deploy/Containerfile's `web` stage.
@@ -143,8 +145,8 @@ services:
       # Your models folder, read-write (A2): the one storage location. Lapidary writes new files
       # (uploads, imports, the seeded examples) and moves a removed model's file into `_removed/`;
       # it never deletes one (`cargo xtask check-deploy` keeps the code that could out of the API).
-      # Lapidary runs as the person who installed it (A7, deploy/entrypoint.sh), so it reaches this folder
-      # when they can.
+      # Lapidary runs as the person who installed it (A7, deploy/entrypoint.sh), without their other
+      # groups, so it reaches this folder when they can as themselves.
       - ${LAPIDARY_MODELS_DIR:-../models}:/models:z
       # The browse root (A6), the whole machine unless LAPIDARY_BROWSE_ROOT narrows it. Read-write so
       # the folder chosen inside it can take uploads and `_removed/`; Lapidary writes only where the
@@ -163,10 +165,9 @@ volumes:
   # to open in a file manager, and deleting the compose project must not take it with it
   # either. The storage root (app's `/var/lib/lapidary` mount, above) is a
   # bind mount instead, precisely so a user CAN find it on disk — see the comment on
-  # app's volumes for why. A bind-mounted host directory comes up owned by whatever
-  # created it, not by deploy/Containerfile's `lapidary` user, so an operator pointing
-  # `LAPIDARY_STORAGE_ROOT` at a fresh directory must make sure it is writable by the
-  # container.
+  # app's volumes for why. deploy/entrypoint.sh gives it, whole, to the user Lapidary runs
+  # as each time it starts, whoever owned it (A7), so `LAPIDARY_STORAGE_ROOT` must name a
+  # folder of Lapidary's own.
   lapidary-db:
   # Chunks in flight. A named volume and not part of the storage root — the store is the
   # user's files and a half-sent chunk is not one — and persistent on purpose: the staged

@@ -281,16 +281,17 @@ function InstallList() {
   const install = useQuery({ queryKey: ['install'], queryFn: fetchInstall })
   return (
     <div className="mt-8">
-      <h4 className={KEY}>{strings.settings.installHeading}</h4>
+      <h4 className="text-sm font-medium text-[var(--color-text)]">{strings.settings.installHeading}</h4>
       {install.data === undefined ? (
         <Waiting failed={install.isError} />
       ) : (
-        <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)_max-content] items-baseline gap-x-4 gap-y-1.5">
+        /* Two columns, the variables under each value, so a phone's width leaves the value room (390px). */
+        <dl className="mt-3 grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] items-baseline gap-x-4">
           {installRows(install.data).map((row) => (
             <Fragment key={row.label}>
-              <dt className={KEY}>{row.label}</dt>
-              <dd className={`${FACT} break-words`}>{row.value}</dd>
-              <dd className={`${KEY} flex flex-wrap gap-x-2`}>
+              <dt className={`${KEY} pt-2`}>{row.label}</dt>
+              <dd className={`${FACT} break-words pt-2`}>{row.value}</dd>
+              <dd className={`${KEY} col-start-2 flex flex-wrap gap-x-2`}>
                 {row.variables.length === 0
                   ? strings.settings.installBuild
                   : row.variables.map((variable) => <code key={variable}>{variable}</code>)}
