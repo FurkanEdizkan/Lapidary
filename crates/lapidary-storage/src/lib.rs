@@ -37,7 +37,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error(
-        "No blob is stored for {hash_prefix}… . It may have been evicted from the render cache and removed after its 30-day hold. Source blobs are never removed while any part references them, so a missing source blob means the reference itself is stale."
+        "Nothing is stored for {hash_prefix}… in Lapidary's own store. Lapidary removes stored bytes only after nothing has pointed at them for 30 days, so if something still names these, the store folder has been moved, emptied or is not mounted. Check the storage folder in Settings, then try again."
     )]
     NotFound { hash_prefix: String },
 
@@ -470,6 +470,13 @@ impl LibraryReader {
         read_all(self.stream(hash, zstd_level)?, &path)
     }
 
+    /// The stored file itself, for a blob stored as it is (level 0): an imported bundle, opened where it is
+    /// rather than read into memory (H2).
+    pub fn open_blob(&self, hash: &BlobHash) -> Result<std::fs::File, StorageError> {
+        let path = blob_path(&self.root, hash);
+        std::fs::File::open(&path).map_err(|source| classify_read_error(source, hash, &path))
+    }
+
     /// The same bytes as [`get`](Self::get), streamed.
     pub fn stream(
         &self,
@@ -615,10 +622,10 @@ impl InboxWriter {
         })
     }
 
-    /// A file unpacked from an uploaded archive (A10), a link import, a bundle's revision or a seeded
-    /// example: `from` at `rel`, or at the first free `name (2).ext` beside it. **Never over a different file**, and the same bytes already at one of
-    /// those names are that file, so a retried unpack reuses what the first one wrote. An error from
-    /// `from` — the caller's size limit, a corrupt entry — places nothing.
+    /// A file unpacked from an uploaded archive (A10), a bundle's revision or a seeded example: `from` at
+    /// `rel`, or at the first free `name (2).ext` beside it. **Never over a different file**, and the same
+    /// bytes already at one of those names are that file, so a retried unpack reuses what the first one
+    /// wrote. An error from `from` — the caller's size limit, a corrupt entry — places nothing.
     pub fn put_or_reuse(
         &self,
         rel: &str,
@@ -633,13 +640,61 @@ impl InboxWriter {
             std::io::copy(&mut reader, file)?;
             Ok(BlobHash::from_bytes(*reader.hasher.finalize().as_bytes()))
         })?;
+        self.settle(rel, tmp, &hash)
+    }
+
+    /// Where a file for `rel` can be written before it is placed: a hidden name beside it, on the same
+    /// filesystem, that a scan never takes for a model. Its directory is made.
+    pub fn temp_for(&self, rel: &str) -> Result<PathBuf, StorageError> {
+        let path = resolve(&self.root, rel)?;
+        let parent = path.parent().ok_or_else(|| StorageError::PathRefused {
+            detail: format!("{} names no directory to write into", path.display()),
+        })?;
+        std::fs::create_dir_all(parent).map_err(io(parent))?;
+        Ok(temp_in(parent, &path))
+    }
+
+    /// [`put_or_reuse`](Self::put_or_reuse) for a file already written at [`temp_for`](Self::temp_for)'s
+    /// name — a link import streamed to disk (H2) — placed without a second copy. `tmp` is gone afterwards,
+    /// whatever the answer.
+    pub fn place_or_reuse(&self, rel: &str, tmp: PathBuf) -> Result<Placed, StorageError> {
+        let hashed = std::fs::File::open(&tmp).and_then(|file| {
+            file.sync_all()?;
+            let mut reader = HashingReader {
+                inner: std::io::BufReader::new(file),
+                hasher: blake3::Hasher::new(),
+            };
+            std::io::copy(&mut reader, &mut std::io::sink())?;
+            Ok(BlobHash::from_bytes(*reader.hasher.finalize().as_bytes()))
+        });
+        match hashed {
+            Ok(hash) => self.settle(rel, tmp, &hash),
+            Err(source) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(StorageError::Io {
+                    path: tmp.display().to_string(),
+                    source,
+                })
+            }
+        }
+    }
+
+    /// `tmp`, whose bytes hash to `hash`, at `rel` or the first free `name (2).ext`, or the same bytes already
+    /// at one of those names. Removes `tmp` on every path but the one that places it.
+    fn settle(&self, rel: &str, tmp: PathBuf, hash: &BlobHash) -> Result<Placed, StorageError> {
         for n in 1..=MAX_ALTERNATIVES {
             let candidate = if n == 1 {
                 rel.to_owned()
             } else {
                 alternative(rel, n)
             };
-            let path = resolve(&self.root, &candidate)?;
+            let path = match resolve(&self.root, &candidate) {
+                Ok(path) => path,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e);
+                }
+            };
             match place_new(&tmp, &path) {
                 Ok(Put::Placed) => {
                     return Ok(Placed {
@@ -655,7 +710,7 @@ impl InboxWriter {
                             hasher: blake3::Hasher::new(),
                         };
                         std::io::copy(&mut there, &mut std::io::sink())?;
-                        Ok(BlobHash::from_bytes(*there.hasher.finalize().as_bytes()) == hash)
+                        Ok(BlobHash::from_bytes(*there.hasher.finalize().as_bytes()) == *hash)
                     });
                     if same.unwrap_or(false) {
                         let _ = std::fs::remove_file(&tmp);
@@ -675,7 +730,7 @@ impl InboxWriter {
         Err(StorageError::PathRefused {
             detail: format!(
                 "The inbox already holds {rel} and {MAX_ALTERNATIVES} other files named after it, \
-                 so this file was not unpacked."
+                 so this file was not written."
             ),
         })
     }

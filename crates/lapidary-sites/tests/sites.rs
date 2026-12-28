@@ -10,7 +10,7 @@ use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use lapidary_sites::{Site, SiteError, Sites};
+use lapidary_sites::{Model, RemoteFile, Site, SiteError, Sites};
 use serde_json::{Value, json};
 use std::net::Ipv4Addr;
 
@@ -18,6 +18,25 @@ const STL: &[u8] = b"solid go-cruise\nendsolid go-cruise\n";
 const PICTURE: &[u8] = b"RIFF\x24\x00\x00\x00WEBPVP8 fixture";
 
 /// The fixture server: every site under its own prefix, as `Sites::local` expects.
+/// A file downloaded the way an import takes it: streamed into what it is written to. A refusal writes nothing.
+async fn download(
+    sites: &Sites,
+    model: &Model,
+    file: &RemoteFile,
+    key: Option<&str>,
+) -> Result<Vec<u8>, SiteError> {
+    let mut written = Vec::new();
+    let answer = sites.download_to(model, file, key, &mut written).await;
+    if answer.is_err() {
+        assert!(
+            written.is_empty(),
+            "a refused file wrote {} bytes",
+            written.len()
+        );
+    }
+    answer.map(|()| written)
+}
+
 async fn serve() -> String {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
@@ -224,15 +243,14 @@ async fn a_printables_model_reads_whole_and_its_free_file_downloads_with_no_key(
     let names: Vec<&str> = model.files.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["Go-Cruise.stl", "Go-Cruise.f3d"]);
     assert_eq!(
-        sites
-            .download(&model, &model.files[0], None)
+        download(&sites, &model, &model.files[0], None)
             .await
             .expect("downloads"),
         STL
     );
     // A file Printables will not hand out — paid, or a club model — says so.
     assert!(matches!(
-        sites.download(&model, &model.files[1], None).await,
+        download(&sites, &model, &model.files[1], None).await,
         Err(SiteError::NotFree {
             site: Site::Printables
         })
@@ -291,8 +309,7 @@ async fn a_thingiverse_thing_needs_its_token_and_reads_whole_with_it() {
     // A CDN file needs no token; the API's own download link takes it.
     for file in &model.files {
         assert_eq!(
-            sites
-                .download(&model, file, Some("tv-token"))
+            download(&sites, &model, file, Some("tv-token"))
                 .await
                 .expect(&file.name),
             STL
@@ -329,8 +346,7 @@ async fn a_myminifactory_object_downloads_only_with_an_account_token() {
         model.images
     );
     assert_eq!(
-        sites
-            .download(&model, &model.files[0], Some("mmf-token"))
+        download(&sites, &model, &model.files[0], Some("mmf-token"))
             .await
             .expect("downloads"),
         STL
@@ -362,7 +378,7 @@ async fn a_myminifactory_api_key_reads_the_object_but_cannot_download() {
         "a size sent as a string is still read"
     );
     assert!(matches!(
-        sites.download(&model, &model.files[0], key).await,
+        download(&sites, &model, &model.files[0], key).await,
         Err(SiteError::NotFree { .. })
     ));
     assert!(matches!(

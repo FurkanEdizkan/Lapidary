@@ -406,6 +406,8 @@ fn not_fetched(err: &lapidary_sites::fetch::FetchError) -> Response {
         F::TooLarge | F::AnswerTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
         F::TimedOut => StatusCode::GATEWAY_TIMEOUT,
         F::Unresolvable | F::NotOk { .. } | F::Unreachable { .. } => StatusCode::BAD_GATEWAY,
+        // Only a download to disk writes (`Net::fetch_to`); a picture is held, never written.
+        F::Write { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (
         status,

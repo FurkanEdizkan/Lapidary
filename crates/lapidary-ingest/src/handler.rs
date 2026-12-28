@@ -184,6 +184,50 @@ pub(crate) fn parse_cost_mib(source_path: &str, size: u64) -> u32 {
         .clamp(1, PARSE_BUDGET_MIB)
 }
 
+/// A share of the parse budget, held until the file it was taken for is filed.
+pub(crate) struct Budget {
+    _permit: tokio::sync::SemaphorePermit<'static>,
+}
+
+/// Waits for the share of the parse budget a mesh of `size` bytes takes. Taken **before** the file is read (H2), so a
+/// large file waits for room rather than being held whole while it waits.
+pub(crate) async fn budget(source_path: &str, size: u64) -> Result<Budget, HandlerError> {
+    PARSE_BUDGET
+        .acquire_many(parse_cost_mib(source_path, size))
+        .await
+        .map(|permit| Budget { _permit: permit })
+        .map_err(|e| HandlerError::Transient {
+            message: format!("Could not start reading {source_path}: {e}"),
+        })
+}
+
+/// A file read for filing: its share of the budget first, sized from its size on disk, then its bytes and their BLAKE3
+/// — hash first, always — off the async threads, since a mesh can be hundreds of megabytes. Both ingest paths, the
+/// models folder's and the inbox's, read through this. A failure is Transient, the mount perhaps not ready yet, and its
+/// sentence begins with `cannot`.
+pub(crate) async fn read_for_filing(
+    dir: &FsPath,
+    rel: &str,
+    source_path: &str,
+    cannot: &str,
+) -> Result<(Budget, Vec<u8>, lapidary_storage::FileStat, BlobHash), HandlerError> {
+    let failed = |e: lapidary_storage::StorageError| HandlerError::Transient {
+        message: format!("{cannot}: {e}"),
+    };
+    let size = LibraryReader::open(dir).stat_at(rel).map_err(failed)?.size;
+    let budget = budget(source_path, size).await?;
+    let (dir, rel) = (dir.to_path_buf(), rel.to_owned());
+    let (bytes, stat, hash) = tokio::task::spawn_blocking(move || {
+        let (bytes, stat) = LibraryReader::open(&dir).read_at(&rel)?;
+        let hash = BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes());
+        Ok::<_, lapidary_storage::StorageError>((bytes, stat, hash))
+    })
+    .await
+    .map_err(|e| stopped(source_path, "Reading", &e))?
+    .map_err(failed)?;
+    Ok((budget, bytes, stat, hash))
+}
+
 /// A path from a payload or a row, refused if it would leave the directory it is joined to.
 /// `Permanent`: a payload holds the same bytes on every attempt.
 fn refuse_escaping(path: &str) -> Result<(), HandlerError> {
@@ -261,23 +305,14 @@ impl WorkerHandler {
         {
             return Ok(Outcome::Skipped);
         }
-        // 1. Read bytes, and 2. BLAKE3 -- hash first, always; everything below branches on it. Off the async threads,
-        // since a mesh can be hundreds of megabytes. A missing file may mean the mount is not ready yet, so this is
-        // Transient — unlike every step below it, this one has nothing to do with the bytes.
-        let (bytes, stat, hash) = {
-            let dir = self.ingest_dir.clone();
-            let rel = at.clone();
-            tokio::task::spawn_blocking(move || {
-                let (bytes, stat) = LibraryReader::open(&dir).read_at(&rel)?;
-                let hash = BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes());
-                Ok::<_, lapidary_storage::StorageError>((bytes, stat, hash))
-            })
-            .await
-            .map_err(|e| stopped(source_path, "Reading", &e))?
-            .map_err(|e| HandlerError::Transient {
-                message: format!("Could not read {source_path} in your folders: {e}"),
-            })?
-        };
+        // 1. Read bytes, and 2. BLAKE3 -- hash first, always; everything below branches on it. Within the budget.
+        let (budget, bytes, stat, hash) = read_for_filing(
+            &self.ingest_dir,
+            &at,
+            source_path,
+            &format!("Could not read {source_path} in your folders"),
+        )
+        .await?;
         let at = FileAt {
             root: FileRoot::Library,
             path: &at,
@@ -287,6 +322,7 @@ impl WorkerHandler {
             .index(
                 library,
                 source_path,
+                budget,
                 bytes,
                 hash,
                 RevisionOrigin::Ingest,
@@ -393,14 +429,13 @@ impl WorkerHandler {
     ) -> Result<Outcome, HandlerError> {
         refuse_escaping(path)?;
         refuse_escaping(source_path)?;
-        let (bytes, stat) = LibraryReader::open(&self.inbox_dir)
-            .read_at(path)
-            .map_err(|e| HandlerError::Transient {
-                message: format!(
-                    "Could not read the uploaded {source_path} back from the inbox ({path}): {e}"
-                ),
-            })?;
-        let hash = BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes());
+        let (budget, bytes, stat, hash) = read_for_filing(
+            &self.inbox_dir,
+            path,
+            source_path,
+            &format!("Could not read the uploaded {source_path} back from the inbox ({path})"),
+        )
+        .await?;
         let at = FileAt {
             root: FileRoot::Inbox,
             path,
@@ -409,6 +444,7 @@ impl WorkerHandler {
         self.index(
             library,
             source_path,
+            budget,
             bytes,
             hash,
             RevisionOrigin::Upload,
@@ -467,25 +503,23 @@ impl WorkerHandler {
     }
 
     /// Steps 3 through 8: short-circuit, parse, and the one transaction. Writes no file.
+    ///
+    /// `_budget` is the file's share of the parse budget, taken before it was read and held until it is filed and no
+    /// longer (A32, A39, H2): several large meshes at once is what nears the container's memory ceiling, so a large one
+    /// waits for room while small ones keep flowing. Every mesh is filed through this, so the type is what makes every
+    /// caller take it, and it is released on return, before the part is given its pictures and its page, which may
+    /// wait on another site.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn index(
         &self,
         library: LibraryId,
         source_path: &str,
+        _budget: Budget,
         bytes: Vec<u8>,
         hash: BlobHash,
         origin: RevisionOrigin,
         at: FileAt<'_>,
     ) -> Result<Outcome, HandlerError> {
-        // Its share of the parse budget, held until it is filed and no longer (A32, A39): several large meshes at once
-        // is what nears the container's memory ceiling, so a large one waits for room while small ones keep flowing.
-        // Here, because every mesh is filed through this — a scan's, an upload's, an import's — and released on
-        // return, before the part is given its pictures and its page, which may wait on another site.
-        let _budget = PARSE_BUDGET
-            .acquire_many(parse_cost_mib(source_path, bytes.len() as u64))
-            .await
-            .map_err(|e| HandlerError::Transient {
-                message: format!("Could not start reading {source_path}: {e}"),
-            })?;
         self.index_body(library, source_path, Body::Mesh(bytes), hash, origin, at)
             .await
     }
@@ -1056,6 +1090,39 @@ mod tests {
             parse_cost_mib("Immortal.3mf", 400 * MIB),
             PARSE_BUDGET_MIB,
             "the largest runs alone rather than never"
+        );
+    }
+
+    /// The budget is taken before a byte is read (H2): a file waiting for room is not held in memory while it waits.
+    /// Proved by changing the file while the read waits — the bytes that come back are the ones on disk once room was
+    /// made, not the ones there when it was asked for.
+    #[tokio::test]
+    async fn an_ingest_waits_for_the_budget_before_reading() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("bracket-lp-1042-03.stl"), [0xa1; 4096]).expect("writes");
+        let everything = PARSE_BUDGET
+            .acquire_many(PARSE_BUDGET_MIB)
+            .await
+            .expect("the whole budget");
+        let root = dir.path().to_path_buf();
+        let reading = tokio::spawn(async move {
+            read_for_filing(
+                &root,
+                "bracket-lp-1042-03.stl",
+                "bracket-lp-1042-03.stl",
+                "Could not read",
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!reading.is_finished(), "it waits for room");
+        std::fs::write(dir.path().join("bracket-lp-1042-03.stl"), [0xb2; 4096]).expect("rewrites");
+        drop(everything);
+        let (_budget, bytes, _, hash) = reading.await.expect("joins").expect("reads");
+        assert_eq!(bytes, [0xb2; 4096], "read after the budget, not before");
+        assert_eq!(
+            hash,
+            BlobHash::from_bytes(*blake3::hash(&[0xb2; 4096]).as_bytes())
         );
     }
 

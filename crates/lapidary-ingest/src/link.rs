@@ -16,11 +16,9 @@
 //! **Archives are skipped, named in the log.** A creator's pack (`.zip`, `.7z`, `.rar`) is P1's to
 //! open; a model with nothing else says so rather than importing nothing in silence.
 
-use crate::handler::{FileAt, WorkerHandler};
+use crate::handler::WorkerHandler;
 use lapidary_core::slug::slugify;
-use lapidary_core::{
-    BlobHash, FileRoot, LibraryId, Outcome, RevisionOrigin, is_model_file, source_format,
-};
+use lapidary_core::{LibraryId, Outcome, is_model_file, source_format};
 use lapidary_db::{NewPartSource, PgParts, PgRevisions, PgSiteKeys};
 use lapidary_jobs::HandlerError;
 use lapidary_sites::{Site, SiteError, identify};
@@ -209,34 +207,31 @@ impl WorkerHandler {
         let imports = self.imports_dir(library).await?;
         let mut outcome = Outcome::Skipped;
         for file in meshes {
-            let bytes = self
-                .sites
-                .download(&model, file, key.as_deref())
-                .await
-                .map_err(classify)?;
             let source_path = format!("{folder}/{}", file.name.replace(['/', '\\'], "_"));
-            let hash = BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes());
-            // Into Lapidary's own part of the inbox, once (M4), then indexed from there like any
-            // other file. A re-import of unchanged bytes leaves the file as it was.
-            let placed = InboxWriter::open(&self.inbox_dir)
-                .put_or_reuse(&format!("{imports}/{source_path}"), &mut &bytes[..])
-                .map_err(|e| HandlerError::Transient {
-                    message: format!("Could not write {source_path} into the inbox: {e}"),
-                })?;
-            let at = FileAt {
-                root: FileRoot::Inbox,
-                path: &placed.path,
-                mtime_ns: placed.stat.mtime_ns,
+            let rel = format!("{imports}/{source_path}");
+            let unwritten = |e: &dyn std::fmt::Display| HandlerError::Transient {
+                message: format!("Could not write {source_path} into the inbox: {e}"),
             };
+            // Into Lapidary's own part of the inbox, once (M4): streamed to a hidden file beside where it goes, never
+            // held whole (H2), then placed beside — never over — what is there, and indexed from there like an upload.
+            // A re-import of unchanged bytes leaves the file as it was.
+            let inbox = InboxWriter::open(&self.inbox_dir);
+            let tmp = inbox.temp_for(&rel).map_err(|e| unwritten(&e))?;
+            let fetched = match std::fs::File::create(&tmp) {
+                Ok(mut dest) => self
+                    .sites
+                    .download_to(&model, file, key.as_deref(), &mut dest)
+                    .await
+                    .map_err(classify),
+                Err(e) => Err(unwritten(&e)),
+            };
+            if let Err(refused) = fetched {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(refused);
+            }
+            let placed = inbox.place_or_reuse(&rel, tmp).map_err(|e| unwritten(&e))?;
             let filed = self
-                .index(
-                    library,
-                    &source_path,
-                    bytes,
-                    hash,
-                    RevisionOrigin::Upload,
-                    at,
-                )
+                .ingest_inbox(library, &placed.path, &source_path)
                 .await?;
             outcome = most_telling(outcome, filed);
             self.describe_from_page(library, &source_path, site, &model, &pictures)
@@ -365,7 +360,9 @@ fn permanent(error: SiteError) -> HandlerError {
 fn classify(error: SiteError) -> HandlerError {
     use lapidary_sites::fetch::FetchError as F;
     match error {
-        SiteError::Fetch(F::TimedOut | F::Unreachable { .. } | F::Unresolvable)
+        SiteError::Fetch(
+            F::TimedOut | F::Unreachable { .. } | F::Unresolvable | F::Write { .. },
+        )
         | SiteError::Fetch(F::NotOk { status: 500..=599 }) => HandlerError::Transient {
             message: error.to_string(),
         },
