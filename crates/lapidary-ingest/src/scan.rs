@@ -162,6 +162,16 @@ impl WorkerHandler {
         // Two sources can cover one file; it is filed once.
         paths.sort();
         paths.dedup();
+        // Where the inbox is the models folder (A2's default), this library's own uploads and imports are in the walk. A
+        // file it already files from the inbox — any revision's, since H2 keeps each beside the next — is that part's,
+        // not a part of its own.
+        if same_dir(&self.inbox_dir, &self.ingest_dir) {
+            let filed = PgRevisions(self.db.clone())
+                .inbox_paths(library)
+                .await
+                .map_err(classify_db)?;
+            paths.retain(|path| !filed.contains(path));
+        }
 
         // A file as it was when it was indexed is not queued at all (A33): the same test the job makes before it reads
         // one (A31), made here for every file in one read, so a rescan of an unchanged library is a stat per file
@@ -214,6 +224,15 @@ impl WorkerHandler {
         }
         Ok(Outcome::Scanned)
     }
+}
+
+/// Whether two configured directories are one, however each was spelled.
+fn same_dir(a: &FsPath, b: &FsPath) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
 }
 
 /// Whether a path under the models folder is the library owner's to scan: anything but another person's folder in

@@ -1719,3 +1719,86 @@ async fn a_changed_file_of_the_same_size_never_arrives_whole(pool: sqlx::PgPool)
         other.len()
     );
 }
+
+/// A changed import lands beside the file before it rather than over it (H2), so the earlier revision's download
+/// still answers with its own bytes, and the next one's with its.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn an_earlier_revision_beside_the_next_still_downloads(pool: sqlx::PgPool) {
+    let inbox = tempfile::tempdir().expect("temp dir");
+    let first = ascii_stl();
+    let second = include_bytes!("../../../fixtures/spacer-lp-2001-00.stl").to_vec();
+    let place = |rel: &str, bytes: &[u8]| {
+        let at = inbox.path().join(rel);
+        std::fs::create_dir_all(at.parent().expect("a folder")).expect("mkdir");
+        std::fs::write(&at, bytes).expect("writes");
+        let stat = lapidary_storage::LibraryReader::open(inbox.path())
+            .stat_at(rel)
+            .expect("stat");
+        let row = StoredBlobRow {
+            hash: BlobHash::from_bytes(*blake3::hash(bytes).as_bytes()),
+            size_bytes: bytes.len() as u64,
+            stored_bytes: bytes.len() as u64,
+            zstd_level: 0,
+        };
+        (row, stat.mtime_ns)
+    };
+    let name = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise.stl";
+    let at_first = "imports/ayse/printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise.stl";
+    let at_second = "imports/ayse/printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise (2).stl";
+    let (row, mtime_ns) = place(at_first, &first);
+    let part = PgIngest(pool.clone())
+        .record(IngestRequest {
+            origin: lapidary_core::RevisionOrigin::Upload,
+            folder: None,
+            storage_path: Some(at_first),
+            root: lapidary_core::FileRoot::Inbox,
+            mtime_ns: Some(mtime_ns),
+            library: library(),
+            name,
+            source_path: name,
+            blob: &row,
+            measurements: Some(&measurements()),
+            provenance: lapidary_core::MeasurementProvenance::TESSELLATED,
+            format: "stl",
+        })
+        .await
+        .expect("revision 1");
+    let one = PgParts(pool.clone())
+        .latest_revision(part)
+        .await
+        .expect("query")
+        .expect("revision 1");
+    let (row, mtime_ns) = place(at_second, &second);
+    let two = lapidary_db::PgRevisions(pool.clone())
+        .record_revision(lapidary_db::RevisionRequest {
+            part,
+            parent: one,
+            origin: lapidary_core::RevisionOrigin::Upload,
+            root: lapidary_core::FileRoot::Inbox,
+            storage_path: at_second,
+            mtime_ns: Some(mtime_ns),
+            blob: &row,
+            measurements: Some(&measurements()),
+            provenance: lapidary_core::MeasurementProvenance::TESSELLATED,
+            format: "stl",
+        })
+        .await
+        .expect("revision 2");
+    let app = router(AppState {
+        db: pool,
+        blob_root: inbox.path().join("store"),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: inbox.path().to_path_buf(),
+        inbox_dir: inbox.path().to_path_buf(),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
+    for (revision, bytes) in [(one, &first), (two, &second)] {
+        let (status, _, body) =
+            get(app.clone(), &download_uri(revision, "?variant=original")).await;
+        assert_eq!(status, StatusCode::OK, "{}", message(&body));
+        assert_eq!(&body, bytes);
+    }
+}

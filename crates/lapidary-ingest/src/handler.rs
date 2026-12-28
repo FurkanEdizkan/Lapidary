@@ -2,15 +2,18 @@
 //!
 //! **Since M4 nothing here writes a file** (owner, 2026-10-17: "use the directed file path of each
 //! file or folder"). A scanned file is read where it is in the owner's folders and its row records
-//! that place; an upload or a link import was already written into the inbox, once, before its job
-//! was queued. No copy goes into the store, no `metadata.json` is written beside a file, and a
+//! that place; an upload or a link import is written into the inbox, once, before it is indexed. No copy goes into the store, no `metadata.json` is written beside a file, and a
 //! changed file's previous bytes are not set aside anywhere — the owner overwrote them, and the
-//! previous revision keeps its figures and its hash and is marked no longer on disk.
+//! previous revision keeps its figures and its hash and is marked no longer on disk. An import's
+//! changed bytes are written beside the file before them, never over it (H2), so its earlier
+//! revisions keep their files.
 //!
 //! # Ordering
 //!
 //! Per file, in this order — the order is the design:
 //!
+//! 0. the file's share of the parse budget, sized from its size on disk: nothing is read before there is
+//!    room for it (H2)
 //! 1. read bytes, and the size and modification time of the handle they came from
 //! 2. BLAKE3 — hash first, always
 //! 3. `blobs.library_holds(library, source_path, hash)` — does the part's *current* revision

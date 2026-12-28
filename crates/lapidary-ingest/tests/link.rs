@@ -343,3 +343,107 @@ async fn a_model_with_no_mesh_or_a_site_with_no_key_is_refused_with_what_to_do(p
         other => panic!("{other:?}"),
     }
 }
+
+/// A library that holds the whole models folder, where the inbox is too (A2's default), scans the owner's own
+/// `imports/` (A38). An imported model's files there — the current one, and since H2 the earlier revisions' beside it —
+/// are the imported part's, not parts of their own.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPool) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let base = serve_versions(
+        json!([{"id": "2080405", "name": "Go-Cruise.stl", "fileSize": STL.len()}]),
+        &[STL, STL_V2],
+    )
+    .await;
+    let models = root.path().join("models");
+    let worker = WorkerHandler {
+        db: pool.clone(),
+        ingest_dir: models.clone(),
+        inbox_dir: models,
+        blob_root: root.path().to_path_buf(),
+        pause: None,
+        sites: Sites::local(&base),
+    };
+    lapidary_db::PgSources(pool.clone())
+        .add(seeded(), "", "folder", None, false)
+        .await
+        .expect("the whole folder");
+    // Somebody's, so their own `imports/ayse/` is theirs to scan.
+    let owner = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO app_user (id, username, display_name, password_hash) VALUES ($1, 'ayse', 'Ayşe Kaya', 'x')",
+    )
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .expect("Ayşe");
+    sqlx::query("UPDATE library SET owner_id = $1 WHERE id = $2")
+        .bind(owner)
+        .bind(seeded().as_uuid())
+        .execute(&pool)
+        .await
+        .expect("hers");
+    let parts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM part")
+            .fetch_one(&pool)
+            .await
+            .expect("counts")
+    };
+    let scan = || async {
+        let batch = BatchId::new();
+        let walk = JobRow {
+            id: JobId::new(),
+            batch_id: batch,
+            library_id: seeded(),
+            kind: lapidary_core::JobPayload::SCAN_DIRECTORY.to_owned(),
+            payload: lapidary_core::JobPayload::ScanDirectory.to_json(),
+            attempts: 1,
+            max_attempts: 3,
+        };
+        worker.handle(&walk).await.expect("walks");
+        let queued: Vec<(String, Value)> = sqlx::query_as(
+            "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind = 'ingest_file'",
+        )
+        .bind(batch.as_uuid())
+        .fetch_all(&pool)
+        .await
+        .expect("queued");
+        for (kind, payload) in queued {
+            let job = JobRow {
+                id: JobId::new(),
+                batch_id: batch,
+                library_id: seeded(),
+                kind,
+                payload,
+                attempts: 1,
+                max_attempts: 3,
+            };
+            worker.handle(&job).await.expect("files or skips");
+        }
+    };
+
+    // A model the owner put in their imports folder by hand is theirs to scan, which is what proves the walk reaches it.
+    let by_hand = root
+        .path()
+        .join("models/imports/ayse/by-hand/spacer-lp-2001-00.stl");
+    std::fs::create_dir_all(by_hand.parent().expect("a folder")).expect("makes it");
+    std::fs::write(&by_hand, STL_V2).expect("writes it");
+
+    worker.handle(&job(PRINTABLES)).await.expect("imports");
+    scan().await;
+    assert_eq!(
+        parts().await,
+        2,
+        "the hand-placed file, and the imported file as the imported part"
+    );
+    worker
+        .handle(&job(PRINTABLES))
+        .await
+        .expect("imports again");
+    scan().await;
+    assert_eq!(
+        parts().await,
+        2,
+        "and its earlier revision's file is still the imported part's"
+    );
+}

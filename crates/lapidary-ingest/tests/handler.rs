@@ -3172,6 +3172,18 @@ async fn a_history_with_a_revert_imports_once_and_a_second_import_skips_it(pool:
         [lapidary_core::Outcome::Ingested]
     );
     assert_eq!(revision_rows(&pool).await.len(), 3);
+    // The revert's bytes are the first revision's file, reused (H2): it is still where its row says, for both.
+    let files: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT f.storage_path, f.on_disk FROM file f \
+         JOIN revision r ON r.id = f.revision_id ORDER BY r.created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the files");
+    assert_eq!(files.len(), 3);
+    assert!(files.iter().all(|(_, on_disk)| *on_disk), "{files:?}");
+    assert_eq!(files[0].0, files[2].0, "one file for the same bytes");
+    assert_ne!(files[0].0, files[1].0);
     assert_eq!(
         import(&handler, &pool, blob_root.path(), &bundle)
             .await

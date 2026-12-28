@@ -29,8 +29,9 @@ the quarantine machinery does not yet know about — see R4's finding, repeated 
                                        the wizard or Settings (A6); mounted read-write (A2)
   Terrain/Rocks/cliff.stl              a model the owner put there: read where it is, never written
   uploads/<person>/<path the browser reported>  an upload; `name (2).stl` beside it, never over it
-  imports/<person>/<site>/<creator>/<model>/…   a link import; a re-import may replace its own file
-  imports/<person>/bundles/<source path>        an imported bundle's parts
+  imports/<person>/<site>/<creator>/<model>/…   a link import; changed bytes on a re-import land at
+                                                `name (2).stl` beside it, never over it (H2)
+  imports/<person>/bundles/<source path>        an imported bundle's parts, each revision's file kept
   examples/…                           the bundled examples, copied in by the first start
   _removed/<person>/<its path>         a removed part's file, moved here (§1.6); never scanned
 <storage-root>/                        LAPIDARY_STORAGE_ROOT: Lapidary's own store
@@ -903,8 +904,10 @@ bundle verifiable rather than a folder of mystery files.
 - **Import:**
   - It validates the whole archive (§5.4) before queuing anything.
   - It then replays each part's revisions through ingest, oldest first, each written into the inbox at
-    `imports/<person>/bundles/<source path>` (per person since A38) and indexed from there — so the
-    older ones end as rows, marked no longer on disk, and the newest as the file.
+    `imports/<person>/bundles/<source path>` (per person since A38) and indexed from there. Since H2 a
+    revision with other bytes lands at `name (2).ext` beside the one before rather than over it, so every
+    revision arrives with its file and its download; a revert's bytes reuse the file that already holds
+    them. The bundle is opened where it is stored and never read whole.
   - Labels, parents, origins and hashes survive. `created_at` becomes the import time.
   - A part the import creates also arrives with its number, its tags and its sources, the licence
     among them (`634df2c`). A part the library already holds keeps what was typed here instead: the

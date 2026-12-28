@@ -8,7 +8,7 @@ use lapidary_core::{
     RevisionOrigin,
 };
 use sqlx::PgPool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// What a library holds at one source path: the part, its current revision, and the facts a
@@ -197,6 +197,20 @@ impl PgRevisions {
         row.map(current_revision).transpose()
     }
 
+    /// Every place in the inbox a file of `library`'s parts is recorded at, any revision's: the uploads and imports a
+    /// scan of the models folder, when the inbox is inside it, must not file again as parts of their own (H2).
+    pub async fn inbox_paths(&self, library: LibraryId) -> Result<HashSet<String>, DbError> {
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT f.storage_path FROM file f \
+             JOIN revision r ON r.id = f.revision_id JOIN part p ON p.id = r.part_id \
+             WHERE p.library_id = $1 AND f.root = 'inbox' AND f.storage_path IS NOT NULL",
+        )
+        .bind(library.as_uuid())
+        .fetch_all(&self.0)
+        .await?;
+        Ok(paths.into_iter().collect())
+    }
+
     /// Every part in `library` with its current revision, by source path: what a scan compares the files it finds
     /// against, in one read rather than one per file (A33).
     pub async fn current_by_path(
@@ -238,7 +252,8 @@ impl PgRevisions {
     /// So every earlier revision whose file was at this same place is marked `on_disk = false`
     /// in the same transaction — its figures and hash stay, and its download answers 410. An
     /// earlier file somewhere else (a pre-M4 store copy, an earlier upload under another inbox
-    /// name) is still there and stays downloadable.
+    /// name) is still there and stays downloadable, and so is an earlier revision with these same
+    /// bytes: a revert that reuses its file (H2) leaves that file exactly as it was.
     ///
     /// Refused with [`DbError::RevisionConflict`] when the part is gone or another revision
     /// landed first: the job is retried and decides again from what is current then.
@@ -279,11 +294,12 @@ impl PgRevisions {
         sqlx::query(
             "UPDATE file SET on_disk = false \
              WHERE revision_id IN (SELECT id FROM revision WHERE part_id = $1) \
-               AND root = $2 AND storage_path = $3 AND on_disk",
+               AND root = $2 AND storage_path = $3 AND on_disk AND blake3 <> $4",
         )
         .bind(req.part.as_uuid())
         .bind(req.root.as_str())
         .bind(req.storage_path)
+        .bind(req.blob.hash.to_hex())
         .execute(&mut *tx)
         .await?;
 

@@ -216,15 +216,13 @@ impl WorkerHandler {
             // held whole (H2), then placed beside — never over — what is there, and indexed from there like an upload.
             // A re-import of unchanged bytes leaves the file as it was.
             let inbox = InboxWriter::open(&self.inbox_dir);
-            let tmp = inbox.temp_for(&rel).map_err(|e| unwritten(&e))?;
-            let fetched = match std::fs::File::create(&tmp) {
-                Ok(mut dest) => self
-                    .sites
-                    .download_to(&model, file, key.as_deref(), &mut dest)
-                    .await
-                    .map_err(classify),
-                Err(e) => Err(unwritten(&e)),
-            };
+            let (tmp, mut dest) = inbox.temp_for(&rel).map_err(|e| unwritten(&e))?;
+            let fetched = self
+                .sites
+                .download_to(&model, file, key.as_deref(), &mut dest)
+                .await
+                .map_err(classify);
+            drop(dest);
             if let Err(refused) = fetched {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(refused);
