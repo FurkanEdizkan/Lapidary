@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CreatorsRouteImport } from './routes/creators'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PeopleRouteImport } from './routes/people'
@@ -18,12 +19,18 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SharedRouteImport } from './routes/shared'
 import { Route as TagsRouteImport } from './routes/tags'
+import { Route as CreatorsCreatorRouteImport } from './routes/creators_.$creator'
 import { Route as PartsPartIdRouteImport } from './routes/parts.$partId'
 import { Route as TagsTagRouteImport } from './routes/tags_.$tag'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CreatorsRoute = CreatorsRouteImport.update({
+  id: '/creators',
+  path: '/creators',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardRoute = DashboardRouteImport.update({
@@ -66,6 +73,11 @@ const TagsRoute = TagsRouteImport.update({
   path: '/tags',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CreatorsCreatorRoute = CreatorsCreatorRouteImport.update({
+  id: '/creators_/$creator',
+  path: '/creators/$creator',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PartsPartIdRoute = PartsPartIdRouteImport.update({
   id: '/parts/$partId',
   path: '/parts/$partId',
@@ -79,6 +91,7 @@ const TagsTagRoute = TagsTagRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/creators': typeof CreatorsRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
@@ -87,11 +100,13 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/shared': typeof SharedRoute
   '/tags': typeof TagsRoute
+  '/creators/$creator': typeof CreatorsCreatorRoute
   '/parts/$partId': typeof PartsPartIdRoute
   '/tags/$tag': typeof TagsTagRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/creators': typeof CreatorsRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
@@ -100,12 +115,14 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/shared': typeof SharedRoute
   '/tags': typeof TagsRoute
+  '/creators/$creator': typeof CreatorsCreatorRoute
   '/parts/$partId': typeof PartsPartIdRoute
   '/tags/$tag': typeof TagsTagRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/creators': typeof CreatorsRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/people': typeof PeopleRoute
@@ -114,6 +131,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/shared': typeof SharedRoute
   '/tags': typeof TagsRoute
+  '/creators_/$creator': typeof CreatorsCreatorRoute
   '/parts/$partId': typeof PartsPartIdRoute
   '/tags_/$tag': typeof TagsTagRoute
 }
@@ -121,6 +139,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/creators'
     | '/dashboard'
     | '/login'
     | '/people'
@@ -129,11 +148,13 @@ export interface FileRouteTypes {
     | '/setup'
     | '/shared'
     | '/tags'
+    | '/creators/$creator'
     | '/parts/$partId'
     | '/tags/$tag'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/creators'
     | '/dashboard'
     | '/login'
     | '/people'
@@ -142,11 +163,13 @@ export interface FileRouteTypes {
     | '/setup'
     | '/shared'
     | '/tags'
+    | '/creators/$creator'
     | '/parts/$partId'
     | '/tags/$tag'
   id:
     | '__root__'
     | '/'
+    | '/creators'
     | '/dashboard'
     | '/login'
     | '/people'
@@ -155,12 +178,14 @@ export interface FileRouteTypes {
     | '/setup'
     | '/shared'
     | '/tags'
+    | '/creators_/$creator'
     | '/parts/$partId'
     | '/tags_/$tag'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CreatorsRoute: typeof CreatorsRoute
   DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
   PeopleRoute: typeof PeopleRoute
@@ -169,6 +194,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   SharedRoute: typeof SharedRoute
   TagsRoute: typeof TagsRoute
+  CreatorsCreatorRoute: typeof CreatorsCreatorRoute
   PartsPartIdRoute: typeof PartsPartIdRoute
   TagsTagRoute: typeof TagsTagRoute
 }
@@ -180,6 +206,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/creators': {
+      id: '/creators'
+      path: '/creators'
+      fullPath: '/creators'
+      preLoaderRoute: typeof CreatorsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard': {
@@ -238,6 +271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TagsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/creators_/$creator': {
+      id: '/creators_/$creator'
+      path: '/creators/$creator'
+      fullPath: '/creators/$creator'
+      preLoaderRoute: typeof CreatorsCreatorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/parts/$partId': {
       id: '/parts/$partId'
       path: '/parts/$partId'
@@ -257,6 +297,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CreatorsRoute: CreatorsRoute,
   DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
   PeopleRoute: PeopleRoute,
@@ -265,6 +306,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   SharedRoute: SharedRoute,
   TagsRoute: TagsRoute,
+  CreatorsCreatorRoute: CreatorsCreatorRoute,
   PartsPartIdRoute: PartsPartIdRoute,
   TagsTagRoute: TagsTagRoute,
 }

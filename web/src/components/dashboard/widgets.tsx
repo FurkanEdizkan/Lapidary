@@ -120,6 +120,7 @@ export function FacetBody({ values, facet }: { values: readonly FacetValue[]; fa
   // in a child expression, technical ones included, and it is right to — that is how an inlined
   // formatter slips past it.
   const upperCased = facet === 'format'
+  const named = facet === 'creator'
   return (
     <ul role="list" className="flex flex-col">
       {values.map((entry) => (
@@ -128,7 +129,11 @@ export function FacetBody({ values, facet }: { values: readonly FacetValue[]; fa
           className="flex items-baseline justify-between gap-3 border-b border-[var(--color-border)] py-1 text-xs last:border-b-0"
         >
           <span className="min-w-0 truncate text-[var(--color-text)]">
-            {upperCased ? strings.facets.name(entry.value) : entry.value}
+            {upperCased
+              ? strings.facets.name(entry.value)
+              : named
+                ? (entry.label ?? strings.facets.noCreator)
+                : entry.value}
           </span>
           <span className="tabular flex-none text-[var(--color-muted)]">
             {strings.dashboard.facetTally(entry.count)}

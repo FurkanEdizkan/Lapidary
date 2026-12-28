@@ -167,7 +167,7 @@ function count(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
 }
 
-const FACETS = ['format', 'material', 'tag'] as const
+const FACETS = ['format', 'material', 'tag', 'creator'] as const
 
 /**
  * A widget's configuration, built field by field from something loose, or `null`.
@@ -285,8 +285,9 @@ export function defaultLayout(library: LibraryId, defaultGroupName: string): Sto
       tile('w2', { kind: 'random', library, limit: 8 }, 4, 0, 4, 4),
       tile('w3', { kind: 'categories', library, limit: MAX_LIMIT }, 8, 0, 4, 4),
       tile('w4', { kind: 'facet', library, facet: 'tag', limit: MAX_LIMIT }, 0, 4, 4, 4),
-      tile('w5', { kind: 'storage', library }, 4, 4, 4, 2),
-      tile('w6', { kind: 'queue', library }, 8, 4, 4, 2),
+      tile('w7', { kind: 'facet', library, facet: 'creator', limit: MAX_LIMIT }, 4, 4, 4, 4),
+      tile('w5', { kind: 'storage', library }, 8, 4, 4, 2),
+      tile('w6', { kind: 'queue', library }, 8, 6, 4, 2),
     ],
   }
 }

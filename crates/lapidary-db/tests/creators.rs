@@ -1,8 +1,11 @@
 //! C1: one creator per person per name, kept on parts with its name, filled by ingest only where none is set, and
 //! moved with an account's parts when the account is deleted.
 
-use lapidary_core::{LibraryId, PartId, UserId};
-use lapidary_db::{PgAccounts, PgCreators};
+use lapidary_core::{CreatorId, LibraryId, PartId, UserId};
+use lapidary_db::{
+    CreatorFilter, FacetValue, GridQuery, Merged, PartRepository, PgAccounts, PgCreators, PgParts,
+    PgSavedFilters, Renamed, Sort,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -321,12 +324,30 @@ async fn deleting_an_account_moves_its_creators_and_merges_a_clash(pool: PgPool)
             .await
             .expect("sets")
     );
+    // A filter of hers on the creator that clashes, which goes (C2).
+    PgSavedFilters(pool.clone())
+        .create(
+            hers,
+            "Fotis bases",
+            &serde_json::json!({ "creator": clashing.as_uuid().to_string() }),
+        )
+        .await
+        .expect("a filter");
 
     assert!(
         PgAccounts(pool.clone())
             .delete_into(ayse, admin)
             .await
             .expect("deletes")
+    );
+    let kept = PgSavedFilters(pool.clone())
+        .list(hers)
+        .await
+        .expect("filters");
+    let search: serde_json::Value = serde_json::from_str(&kept[0].search).expect("json");
+    assert_eq!(
+        search,
+        serde_json::json!({ "creator": heirs.as_uuid().to_string() })
     );
 
     let (id, name) = creator_of(&pool, base).await;
@@ -399,4 +420,507 @@ async fn a_folders_creator_reaches_every_part_under_it_past_one_batch(pool: PgPo
     assert_eq!(named, 2345);
     assert_eq!(creator_of(&pool, beside).await, (None, None));
     assert_eq!(creator_of(&pool, ownerless).await, (None, None));
+}
+
+// C2: browsing by creator.
+
+/// A recorded part of `library`'s owner, with a revision and an STL source, so the grid, search and the facets see it.
+async fn recorded(pool: &PgPool, library: LibraryId, path: &str, seed: u8) -> PartId {
+    let blob = lapidary_db::StoredBlobRow {
+        hash: lapidary_core::BlobHash::from_bytes([seed; 32]),
+        size_bytes: 48_684,
+        stored_bytes: 21_302,
+        zstd_level: 3,
+    };
+    lapidary_db::PgIngest(pool.clone())
+        .record(lapidary_db::IngestRequest {
+            origin: lapidary_core::RevisionOrigin::Ingest,
+            folder: None,
+            storage_path: None,
+            root: lapidary_core::FileRoot::Store,
+            mtime_ns: None,
+            library,
+            name: path.rsplit('/').next().expect("a file name"),
+            source_path: path,
+            blob: &blob,
+            measurements: None,
+            provenance: lapidary_core::MeasurementProvenance::TESSELLATED,
+            format: "stl",
+        })
+        .await
+        .expect("records")
+}
+
+async fn tag(pool: &PgPool, part: PartId, tag: &str) {
+    sqlx::query("UPDATE part SET tags = array_append(tags, $2) WHERE id = $1")
+        .bind(part.as_uuid())
+        .bind(tag)
+        .execute(pool)
+        .await
+        .expect("tagged");
+}
+
+/// Ayşe's minis: two by Fotis Mint, one tagged `base`; one with no creator, also tagged `base`.
+struct Minis {
+    pool: PgPool,
+    library: LibraryId,
+    ayse: UserId,
+    fotis: CreatorId,
+    knight: PartId,
+    base: PartId,
+    loose: PartId,
+}
+
+async fn minis(pool: &PgPool) -> Minis {
+    let ayse = person(pool, "ayse").await;
+    let library = library_of(pool, ayse, "Minis").await;
+    let knight = recorded(pool, library, "Fotis/knight-32mm.stl", 1).await;
+    let base = recorded(pool, library, "Fotis/base-32mm.stl", 2).await;
+    let loose = recorded(pool, library, "loose/base-round-25mm.stl", 3).await;
+    tag(pool, base, "base").await;
+    tag(pool, loose, "base").await;
+    let creators = PgCreators(pool.clone());
+    let fotis = creators
+        .resolve(ayse, "Fotis Mint")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    for part in [knight, base] {
+        assert!(creators.set_part(part, Some(fotis)).await.expect("sets"));
+    }
+    Minis {
+        pool: pool.clone(),
+        library,
+        ayse,
+        fotis,
+        knight,
+        base,
+        loose,
+    }
+}
+
+impl Minis {
+    async fn facets(
+        &self,
+        tag: Option<&str>,
+        creator: Option<CreatorFilter>,
+    ) -> lapidary_db::GridFacets {
+        PgParts(self.pool.clone())
+            .facets(
+                self.library,
+                None,
+                None,
+                None,
+                None,
+                tag,
+                None,
+                None,
+                creator,
+            )
+            .await
+            .expect("facets")
+    }
+
+    async fn page(
+        &self,
+        query: Option<&str>,
+        sort: Sort,
+        creator: Option<CreatorFilter>,
+    ) -> Vec<PartId> {
+        let parts = PgParts(self.pool.clone());
+        let grid = GridQuery {
+            creator,
+            ..GridQuery::new(self.library, 2000)
+        };
+        let mut ids: Vec<PartId> = match query {
+            Some(query) => parts.search(&grid, query).await,
+            None => parts.page(&grid, sort).await,
+        }
+        .expect("a page")
+        .into_iter()
+        .map(|row| row.summary.id)
+        .collect();
+        ids.sort_by_key(|id| id.as_uuid());
+        ids
+    }
+}
+
+fn counted(values: &[FacetValue]) -> Vec<(String, Option<u64>, Option<String>)> {
+    values
+        .iter()
+        .map(|v| (v.value.clone(), v.count, v.label.clone()))
+        .collect()
+}
+
+fn sorted(mut ids: Vec<PartId>) -> Vec<PartId> {
+    ids.sort_by_key(|id| id.as_uuid());
+    ids
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_creator_facet_follows_the_other_filters_and_never_its_own(pool: PgPool) {
+    let m = minis(&pool).await;
+    let fotis = m.fotis.as_uuid().to_string();
+    let both = vec![
+        (fotis.clone(), Some(2), Some("Fotis Mint".to_owned())),
+        ("none".to_owned(), Some(1), None),
+    ];
+    assert_eq!(counted(&m.facets(None, None).await.creators), both);
+
+    // Its own choice never narrows it, or nobody could choose a second creator.
+    let chosen = m.facets(None, Some(CreatorFilter::Is(m.fotis))).await;
+    assert_eq!(counted(&chosen.creators), both);
+    assert_eq!(
+        counted(&m.facets(None, Some(CreatorFilter::None)).await.creators),
+        both
+    );
+    // It narrows the other three.
+    assert_eq!(
+        counted(&chosen.tags),
+        vec![("base".to_owned(), Some(1), None)]
+    );
+    assert_eq!(
+        counted(&chosen.formats),
+        vec![("stl".to_owned(), Some(2), None)]
+    );
+    let nobodys = m.facets(None, Some(CreatorFilter::None)).await;
+    assert_eq!(
+        counted(&nobodys.tags),
+        vec![("base".to_owned(), Some(1), None)]
+    );
+    assert_eq!(
+        counted(&nobodys.formats),
+        vec![("stl".to_owned(), Some(1), None)]
+    );
+    // And the other three narrow it.
+    assert_eq!(
+        counted(&m.facets(Some("base"), None).await.creators),
+        vec![
+            (fotis, Some(1), Some("Fotis Mint".to_owned())),
+            ("none".to_owned(), Some(1), None),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn one_creator_or_none_narrows_the_page_the_sorted_page_and_search(pool: PgPool) {
+    let m = minis(&pool).await;
+    let fotis = Some(CreatorFilter::Is(m.fotis));
+    let none = Some(CreatorFilter::None);
+    for sort in [Sort::Newest, Sort::Volume] {
+        assert_eq!(
+            m.page(None, sort, fotis).await,
+            sorted(vec![m.knight, m.base])
+        );
+        assert_eq!(m.page(None, sort, none).await, vec![m.loose]);
+        assert_eq!(m.page(None, sort, None).await.len(), 3);
+    }
+    assert_eq!(
+        m.page(Some("base"), Sort::Newest, fotis).await,
+        vec![m.base]
+    );
+    assert_eq!(
+        m.page(Some("base"), Sort::Newest, none).await,
+        vec![m.loose]
+    );
+    // A creator's name is searchable on its parts (C1), weight B.
+    assert_eq!(
+        m.page(Some("Fotis"), Sort::Newest, None).await,
+        sorted(vec![m.knight, m.base])
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_creator_index_counts_as_the_facet_does_and_lists_every_creator(pool: PgPool) {
+    let m = minis(&pool).await;
+    let creators = PgCreators(pool.clone());
+    // One with nothing in this library, offered still, for "Merge into…".
+    let elsewhere = creators
+        .resolve(m.ayse, "Loot Studios")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert_eq!(
+        creators.in_library(m.library).await.expect("the index"),
+        vec![
+            (m.fotis, "Fotis Mint".to_owned(), 2),
+            (elsewhere, "Loot Studios".to_owned(), 0),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_merge_moves_parts_aliases_and_filters_past_one_batch(pool: PgPool) {
+    let m = minis(&pool).await;
+    let creators = PgCreators(pool.clone());
+    let twin = creators
+        .resolve(m.ayse, "FotisMint")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    // 1,234 parts under the other spelling: more than one batch.
+    sqlx::query(
+        "INSERT INTO part (id, library_id, name, source_path, owner_id, creator_id, creator_name) \
+         SELECT gen_random_uuid(), $1, 'hero-' || n || '.stl', 'heroes/hero-' || n || '.stl', $2, $3, 'FotisMint' \
+         FROM generate_series(1, 1234) n",
+    )
+    .bind(m.library.as_uuid())
+    .bind(m.ayse.as_uuid())
+    .bind(twin.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("parts");
+    let filters = PgSavedFilters(pool.clone());
+    filters
+        .create(
+            m.library,
+            "Fotis heroes",
+            &serde_json::json!({ "creator": twin.as_uuid().to_string(), "tag": "hero" }),
+        )
+        .await
+        .expect("a filter");
+
+    assert_eq!(
+        creators.merge(twin, m.fotis, m.ayse).await.expect("merges"),
+        Merged::Done
+    );
+
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM part WHERE creator_id = $1 AND creator_name = 'Fotis Mint'",
+    )
+    .bind(m.fotis.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .expect("count");
+    assert_eq!(left, 1236);
+    assert_eq!(creators.owner(twin).await.expect("reads"), None);
+    // An import under the merged-away name lands on the survivor.
+    assert_eq!(
+        creators
+            .resolve(m.ayse, " fotismint ")
+            .await
+            .expect("resolves"),
+        Some(m.fotis)
+    );
+    let row = creators
+        .get(m.fotis)
+        .await
+        .expect("reads")
+        .expect("the survivor");
+    assert_eq!(
+        row.aliases,
+        vec!["fotis mint".to_owned(), "fotismint".to_owned()]
+    );
+    assert_eq!(row.parts, 1236);
+    let kept = filters.list(m.library).await.expect("filters");
+    let search: serde_json::Value = serde_json::from_str(&kept[0].search).expect("json");
+    assert_eq!(
+        search,
+        serde_json::json!({ "creator": m.fotis.as_uuid().to_string(), "tag": "hero" })
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn merging_into_somebody_elses_creator_or_itself_changes_nothing(pool: PgPool) {
+    let m = minis(&pool).await;
+    let creators = PgCreators(pool.clone());
+    let furkan = person(&pool, "furkan").await;
+    let his = creators
+        .resolve(furkan, "Fotis Mint")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert_eq!(
+        creators.merge(m.fotis, his, m.ayse).await.expect("answers"),
+        Merged::NoSuchCreator
+    );
+    assert_eq!(
+        creators.merge(his, m.fotis, m.ayse).await.expect("answers"),
+        Merged::NoSuchCreator
+    );
+    assert_eq!(
+        creators
+            .merge(m.fotis, CreatorId::new(), m.ayse)
+            .await
+            .expect("answers"),
+        Merged::NoSuchCreator
+    );
+    assert_eq!(
+        creators
+            .merge(m.fotis, m.fotis, m.ayse)
+            .await
+            .expect("answers"),
+        Merged::Same
+    );
+    assert_eq!(creators.owner(m.fotis).await.expect("reads"), Some(m.ayse));
+    assert_eq!(creators.owner(his).await.expect("reads"), Some(furkan));
+    assert_eq!(creator_of(&pool, m.knight).await.0, Some(m.fotis.as_uuid()));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_renamed_creator_is_found_by_search_under_its_new_name(pool: PgPool) {
+    let m = minis(&pool).await;
+    let creators = PgCreators(pool.clone());
+    // Past one batch, so a rename that stopped after the first would leave parts under the old name.
+    sqlx::query(
+        "INSERT INTO part (id, library_id, name, source_path, owner_id, creator_id, creator_name) \
+         SELECT gen_random_uuid(), $1, 'hero-' || n || '.stl', 'heroes/hero-' || n || '.stl', $2, $3, 'Fotis Mint' \
+         FROM generate_series(1, 1234) n",
+    )
+    .bind(m.library.as_uuid())
+    .bind(m.ayse.as_uuid())
+    .bind(m.fotis.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("parts");
+
+    assert_eq!(
+        creators
+            .rename(m.fotis, "  Fotis Miniatures ")
+            .await
+            .expect("renames"),
+        Renamed::Done("Fotis Miniatures".to_owned())
+    );
+    let stale: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM part WHERE creator_name = 'Fotis Mint'")
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+    assert_eq!(stale, 0);
+    assert_eq!(
+        m.page(Some("Miniatures"), Sort::Newest, Some(CreatorFilter::None))
+            .await,
+        Vec::<PartId>::new()
+    );
+    let found = m
+        .page(
+            Some("Miniatures"),
+            Sort::Newest,
+            Some(CreatorFilter::Is(m.fotis)),
+        )
+        .await;
+    // The 1,234 have no revision, so the grid never shows them; `stale` above is what proves they were renamed.
+    assert_eq!(found, sorted(vec![m.knight, m.base]));
+    // The old name still lands here; the new one does too.
+    assert_eq!(
+        creators
+            .resolve(m.ayse, "fotis mint")
+            .await
+            .expect("resolves"),
+        Some(m.fotis)
+    );
+    assert_eq!(
+        creators
+            .resolve(m.ayse, "FOTIS MINIATURES")
+            .await
+            .expect("resolves"),
+        Some(m.fotis)
+    );
+
+    // A name another creator already answers to is a merge, not a rename, and changes nothing.
+    let loot = creators
+        .resolve(m.ayse, "Loot Studios")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert_eq!(
+        creators
+            .rename(m.fotis, "loot studios")
+            .await
+            .expect("answers"),
+        Renamed::Taken(loot)
+    );
+    assert_eq!(
+        creators
+            .get(m.fotis)
+            .await
+            .expect("reads")
+            .expect("kept")
+            .name,
+        "Fotis Miniatures"
+    );
+    assert_eq!(
+        creators.rename(m.fotis, "   ").await.expect("answers"),
+        Renamed::Blank
+    );
+    assert_eq!(
+        creators
+            .rename(CreatorId::new(), "Anyone")
+            .await
+            .expect("answers"),
+        Renamed::NoSuchCreator
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_creator_narrows_the_material_and_choice_field_counts(pool: PgPool) {
+    let m = minis(&pool).await;
+    // Resin for the knight (Fotis Mint) and the loose base (nobody); a supplier on all three.
+    sqlx::query("UPDATE part SET materials = ARRAY['resin'] WHERE id = ANY($1)")
+        .bind([m.knight.as_uuid(), m.loose.as_uuid()])
+        .execute(&pool)
+        .await
+        .expect("materials");
+    sqlx::query(
+        "UPDATE part SET metadata_json = coalesce(metadata_json, '{}'::jsonb) \
+           || jsonb_build_object('custom', jsonb_build_object('supplier', 'MyMiniFactory')) \
+         WHERE library_id = $1",
+    )
+    .bind(m.library.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("a supplier");
+
+    let resin = vec![("resin".to_owned(), Some(1), None)];
+    assert_eq!(
+        counted(
+            &m.facets(None, Some(CreatorFilter::Is(m.fotis)))
+                .await
+                .materials
+        ),
+        resin
+    );
+    assert_eq!(
+        counted(&m.facets(None, Some(CreatorFilter::None)).await.materials),
+        resin
+    );
+    let suppliers = |creator| {
+        let pool = pool.clone();
+        let library = m.library;
+        async move {
+            PgParts(pool)
+                .choice_facet(
+                    library,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &["supplier".to_owned()],
+                    creator,
+                )
+                .await
+                .expect("counts")
+                .remove("supplier")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|value| (value.value, value.count))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        suppliers(None).await,
+        vec![("MyMiniFactory".to_owned(), Some(3))]
+    );
+    assert_eq!(
+        suppliers(Some(CreatorFilter::Is(m.fotis))).await,
+        vec![("MyMiniFactory".to_owned(), Some(2))]
+    );
+    assert_eq!(
+        suppliers(Some(CreatorFilter::None)).await,
+        vec![("MyMiniFactory".to_owned(), Some(1))]
+    );
 }

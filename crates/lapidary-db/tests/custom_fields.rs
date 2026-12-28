@@ -780,6 +780,7 @@ async fn a_choice_fields_options_are_counted_under_every_filter_but_its_own(pool
                     range.as_deref(),
                     filtered.as_deref(),
                     keys,
+                    None,
                 )
                 .await
                 .expect("counts")

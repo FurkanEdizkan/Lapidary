@@ -1,8 +1,9 @@
 use crate::DbError;
 use crate::folders::constraint_of;
 use lapidary_core::{
-    BlobHash, DerivativeKind, FolderId, LibraryId, MeasurementProvenance, MeshMeasurements, PartId,
-    PartImageId, PartSourceId, PartSummary, Provenance, RevisionId, UserId,
+    BlobHash, CreatorId, DerivativeKind, FolderId, LibraryId, MeasurementProvenance,
+    MeshMeasurements, PartId, PartImageId, PartSourceId, PartSummary, Provenance, RevisionId,
+    UserId,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -267,6 +268,27 @@ pub struct GridQuery<'a> {
     // ponytail: no index serves a range, so every part the other filters leave is compared. An expression
     // index on one field's value is the upgrade, when a large library measures slow.
     pub field_range: Option<&'a str>,
+    /// One creator's parts, or the parts with none (C2).
+    pub creator: Option<CreatorFilter>,
+}
+
+/// The grid's creator filter (C2): one creator, or the parts nobody is recorded as having made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreatorFilter {
+    Is(CreatorId),
+    None,
+}
+
+impl CreatorFilter {
+    /// The two bindings every filtered query takes for it: a creator's id, and whether only the parts with no creator
+    /// pass. Two rather than one so each is a plain comparison the planner can use an index for.
+    fn bindings(filter: Option<Self>) -> (Option<Uuid>, bool) {
+        match filter {
+            Some(Self::Is(creator)) => (Some(creator.as_uuid()), false),
+            Some(Self::None) => (None, true),
+            None => (None, false),
+        }
+    }
 }
 
 impl GridQuery<'_> {
@@ -282,6 +304,7 @@ impl GridQuery<'_> {
             tag: None,
             field: None,
             field_range: None,
+            creator: None,
         }
     }
 }
@@ -1276,6 +1299,8 @@ pub struct PartDetailRow {
     pub part_number: Option<String>,
     /// Who made it, as its creator's own name is kept (C1); `None` when nobody is recorded.
     pub creator: Option<String>,
+    /// That creator, for its page (C2).
+    pub creator_id: Option<CreatorId>,
     /// The tags a person gave the part, in the order they gave them.
     pub tags: Vec<String>,
     /// What the part is made of: what a person typed, or else what its file states.
@@ -1335,6 +1360,7 @@ struct DetailColumns {
     name: String,
     part_number: Option<String>,
     creator_name: Option<String>,
+    creator_id: Option<Uuid>,
     tags: Vec<String>,
     materials: Vec<String>,
     materials_typed: bool,
@@ -1464,6 +1490,7 @@ macro_rules! sorted_page {
                   AND ($7::text IS NULL OR p.tags @> ARRAY[$7::text]) \
                   AND ($8::jsonb IS NULL OR p.metadata_json->'custom' @> $8::jsonb) \
                   AND ($9::jsonpath IS NULL OR p.metadata_json->'custom' @? $9::jsonpath) \
+                  AND ($10::uuid IS NULL OR p.creator_id = $10) AND (NOT $11::bool OR p.creator_id IS NULL) \
                 ORDER BY ",
             $key,
             " DESC, p.id DESC LIMIT $3) \
@@ -1484,14 +1511,19 @@ pub struct PgParts(pub PgPool);
 pub struct FacetValue {
     pub value: String,
     pub count: Option<u64>,
+    /// What to call the value, where it is an id: a creator's name (C2). `None` for the other groups, and for
+    /// `none`, the parts with no creator.
+    pub label: Option<String>,
 }
 
-/// The three groups of counts beside the grid, from [`PgParts::facets`].
+/// The four groups of counts beside the grid, from [`PgParts::facets`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridFacets {
     pub formats: Vec<FacetValue>,
     pub materials: Vec<FacetValue>,
     pub tags: Vec<FacetValue>,
+    /// By creator (C2): a creator's id, labelled with its name, or `none`; by name, with `none` last.
+    pub creators: Vec<FacetValue>,
 }
 
 /// Matching parts up to which a facet's counts are exact.
@@ -1499,12 +1531,13 @@ pub const EXACT_FACET_ROWS: i64 = 10_000;
 
 /// Grouped `(value, count)` rows as a facet: counts kept when every matching part together
 /// is within `exact_up_to`, withheld past it.
-fn facet_values(rows: Vec<(String, i64)>, exact_up_to: i64) -> Vec<FacetValue> {
-    let exact = rows.iter().map(|(_, count)| count).sum::<i64>() <= exact_up_to;
+fn facet_values(rows: Vec<(String, i64, Option<String>)>, exact_up_to: i64) -> Vec<FacetValue> {
+    let exact = rows.iter().map(|(_, count, _)| count).sum::<i64>() <= exact_up_to;
     rows.into_iter()
-        .map(|(value, count)| FacetValue {
+        .map(|(value, count, label)| FacetValue {
             value,
             count: exact.then(|| u64::try_from(count).unwrap_or(0)),
+            label,
         })
         .collect()
 }
@@ -1515,17 +1548,19 @@ mod facet_tests {
 
     #[test]
     fn past_the_threshold_the_values_stay_and_the_counts_go() {
-        let rows = || vec![("step".to_owned(), 3), ("stl".to_owned(), 8)];
+        let rows = || vec![("step".to_owned(), 3, None), ("stl".to_owned(), 8, None)];
         assert_eq!(
             facet_values(rows(), 11),
             [
                 FacetValue {
                     value: "step".to_owned(),
-                    count: Some(3)
+                    count: Some(3),
+                    label: None
                 },
                 FacetValue {
                     value: "stl".to_owned(),
-                    count: Some(8)
+                    count: Some(8),
+                    label: None
                 },
             ]
         );
@@ -1534,11 +1569,13 @@ mod facet_tests {
             [
                 FacetValue {
                     value: "step".to_owned(),
-                    count: None
+                    count: None,
+                    label: None
                 },
                 FacetValue {
                     value: "stl".to_owned(),
-                    count: None
+                    count: None,
+                    label: None
                 },
             ],
             "eleven matching parts is past a threshold of ten"
@@ -1565,9 +1602,9 @@ macro_rules! current_format {
 }
 
 impl PgParts {
-    /// The format, material and tag counts beside the grid, per [`facet_values`], among the parts the grid would show
-    /// for the same library, category, query and field filter: each group narrowed by the other two groups' choices
-    /// and never by its own. Counts that obeyed their own choice would show every other value as zero; counts that
+    /// The format, material, tag and creator counts beside the grid, per [`facet_values`], among the parts the grid
+    /// would show for the same library, category, query and field filter: each group narrowed by the other groups'
+    /// choices and never by its own (the creator group since C2). Counts that obeyed their own choice would show every other value as zero; counts that
     /// ignored the others' would offer parts the grid is not showing. The format is the latest revision's source
     /// file's, as the card's is, and a material or tag is counted once per part (`count(DISTINCT p.id)`), because a
     /// file can name one material for several bodies.
@@ -1590,8 +1627,10 @@ impl PgParts {
         tag: Option<&str>,
         field: Option<&str>,
         field_range: Option<&str>,
+        creator: Option<CreatorFilter>,
     ) -> Result<GridFacets, DbError> {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(concat!(
+        let (creator, no_creator) = CreatorFilter::bindings(creator);
+        let rows: Vec<(String, String, i64, Option<String>)> = sqlx::query_as(concat!(
             "WITH RECURSIVE down AS ( \
              SELECT id FROM folder WHERE id = $2 \
              UNION ALL \
@@ -1599,7 +1638,7 @@ impl PgParts {
              JOIN down ON f.parent_id = down.id) CYCLE id SET is_cycle USING seen, ",
             current_format!(),
             ", \
-             base AS MATERIALIZED (SELECT p.id, p.materials, p.tags, s.format, \
+             base AS MATERIALIZED (SELECT p.id, p.materials, p.tags, p.creator_id, p.creator_name, s.format, \
                ($5::text IS NULL OR p.id IN (SELECT part_id FROM in_format)) AS in_format FROM part p \
                LEFT JOIN fmt s ON s.part_id = p.id \
                WHERE p.library_id = $1 \
@@ -1608,23 +1647,32 @@ impl PgParts {
                       OR p.source_path ILIKE $4 OR p.search @@ plainto_tsquery('simple', $3)) \
                  AND ($8::jsonb IS NULL OR p.metadata_json->'custom' @> $8::jsonb) \
                  AND ($9::jsonpath IS NULL OR p.metadata_json->'custom' @? $9::jsonpath)) \
-             SELECT 'format', format, count(*) FROM base \
+             SELECT 'format', format, count(*), NULL FROM base \
              WHERE format IS NOT NULL \
                AND ($6::text IS NULL OR materials @> ARRAY[$6::text]) \
                AND ($7::text IS NULL OR tags @> ARRAY[$7::text]) \
+               AND ($10::uuid IS NULL OR creator_id = $10) AND (NOT $11::bool OR creator_id IS NULL) \
              GROUP BY format \
              UNION ALL \
-             SELECT 'material', m.material, count(DISTINCT id) FROM base \
+             SELECT 'material', m.material, count(DISTINCT id), NULL FROM base \
              CROSS JOIN LATERAL unnest(materials) AS m(material) \
              WHERE in_format \
                AND ($7::text IS NULL OR tags @> ARRAY[$7::text]) \
+               AND ($10::uuid IS NULL OR creator_id = $10) AND (NOT $11::bool OR creator_id IS NULL) \
              GROUP BY m.material \
              UNION ALL \
-             SELECT 'tag', t.tag, count(DISTINCT id) FROM base \
+             SELECT 'tag', t.tag, count(DISTINCT id), NULL FROM base \
              CROSS JOIN LATERAL unnest(tags) AS t(tag) \
              WHERE in_format \
                AND ($6::text IS NULL OR materials @> ARRAY[$6::text]) \
+               AND ($10::uuid IS NULL OR creator_id = $10) AND (NOT $11::bool OR creator_id IS NULL) \
              GROUP BY t.tag \
+             UNION ALL \
+             SELECT 'creator', coalesce(creator_id::text, 'none'), count(*), max(creator_name) FROM base \
+             WHERE in_format \
+               AND ($6::text IS NULL OR materials @> ARRAY[$6::text]) \
+               AND ($7::text IS NULL OR tags @> ARRAY[$7::text]) \
+             GROUP BY creator_id \
              ORDER BY 1, 2"
         ))
         .bind(library.as_uuid())
@@ -1636,22 +1684,31 @@ impl PgParts {
         .bind(tag)
         .bind(field)
         .bind(field_range)
+        .bind(creator)
+        .bind(no_creator)
         .fetch_all(&self.0)
         .await?;
-        let mut groups: [Vec<(String, i64)>; 3] = Default::default();
-        for (group, value, count) in rows {
+        let mut groups: [Vec<(String, i64, Option<String>)>; 4] = Default::default();
+        for (group, value, count, label) in rows {
             let at = match group.as_str() {
                 "format" => 0,
                 "material" => 1,
-                _ => 2,
+                "tag" => 2,
+                _ => 3,
             };
-            groups[at].push((value, count));
+            groups[at].push((value, count, label));
         }
-        let [formats, materials, tags] = groups.map(|rows| facet_values(rows, EXACT_FACET_ROWS));
+        // By name, as a person looks for one, and the parts with no creator last; a uuid's order means nothing.
+        groups[3].sort_by_cached_key(|(_, _, label)| {
+            (label.is_none(), label.as_deref().map(str::to_lowercase))
+        });
+        let [formats, materials, tags, creators] =
+            groups.map(|rows| facet_values(rows, EXACT_FACET_ROWS));
         Ok(GridFacets {
             formats,
             materials,
             tags,
+            creators,
         })
     }
 
@@ -1678,6 +1735,7 @@ impl PgParts {
                 tag,
                 field,
                 field_range,
+                None,
             )
             .await?;
         Ok(facets.formats)
@@ -1706,6 +1764,7 @@ impl PgParts {
                 tag,
                 field,
                 field_range,
+                None,
             )
             .await?;
         Ok(facets.materials)
@@ -1734,6 +1793,7 @@ impl PgParts {
                 None,
                 field,
                 field_range,
+                None,
             )
             .await?;
         Ok(facets.tags)
@@ -1757,7 +1817,9 @@ impl PgParts {
         field_range: Option<&str>,
         filtered: Option<&str>,
         keys: &[String],
+        creator: Option<CreatorFilter>,
     ) -> Result<std::collections::BTreeMap<String, Vec<FacetValue>>, DbError> {
+        let (creator, no_creator) = CreatorFilter::bindings(creator);
         // `jsonb_each_text` over an object only: a `custom` that is anything else holds no field values,
         // and would fail the query rather than count nothing.
         let rows: Vec<(String, String, i64)> = sqlx::query_as(concat!(
@@ -1778,6 +1840,7 @@ impl PgParts {
                AND ($5::text IS NULL OR p.id IN (SELECT part_id FROM in_format)) \
                AND ($6::text IS NULL OR p.materials @> ARRAY[$6::text]) \
                AND ($7::text IS NULL OR p.tags @> ARRAY[$7::text]) \
+               AND ($12::uuid IS NULL OR p.creator_id = $12) AND (NOT $13::bool OR p.creator_id IS NULL) \
                AND kv.key = ANY($8::text[]) \
                AND (kv.key = $9 \
                     OR (($10::jsonb IS NULL OR p.metadata_json->'custom' @> $10::jsonb) \
@@ -1796,12 +1859,14 @@ impl PgParts {
         .bind(filtered)
         .bind(field)
         .bind(field_range)
+        .bind(creator)
+        .bind(no_creator)
         .fetch_all(&self.0)
         .await?;
-        let mut by_key: std::collections::BTreeMap<String, Vec<(String, i64)>> =
+        let mut by_key: std::collections::BTreeMap<String, Vec<(String, i64, Option<String>)>> =
             std::collections::BTreeMap::new();
         for (key, value, count) in rows {
-            by_key.entry(key).or_default().push((value, count));
+            by_key.entry(key).or_default().push((value, count, None));
         }
         Ok(by_key
             .into_iter()
@@ -1854,7 +1919,7 @@ impl PgParts {
     pub async fn detail(&self, part: PartId) -> Result<Option<PartDetailRow>, DbError> {
         let row: Option<DetailColumns> = sqlx::query_as(
             "SELECT p.id AS part_id, p.library_id, r.id AS revision_id, p.name, \
-                    p.part_number, p.creator_name, p.tags, p.materials, p.materials_typed, \
+                    p.part_number, p.creator_name, p.creator_id, p.tags, p.materials, p.materials_typed, \
                     (p.metadata_json->'custom')::text AS custom_json, \
                     p.source_path, r.rev_label, \
                     r.triangle_count, r.is_watertight, r.bbox_x, r.bbox_y, r.bbox_z, \
@@ -1886,6 +1951,7 @@ impl PgParts {
             name: c.name,
             part_number: c.part_number,
             creator: c.creator_name,
+            creator_id: c.creator_id.map(CreatorId::from_uuid),
             custom: c
                 .custom_json
                 .and_then(|json| serde_json::from_str(&json).ok())
@@ -2940,7 +3006,9 @@ impl PartRepository for PgParts {
             tag,
             field,
             field_range,
+            creator,
         } = *grid;
+        let (creator, no_creator) = CreatorFilter::bindings(creator);
         // One query: thumbnails travel inline as bytea rather than costing a round trip
         // per card. Keyset, not OFFSET — OFFSET degrades as the library grows.
         //
@@ -3004,6 +3072,7 @@ impl PartRepository for PgParts {
                AND ($7::text IS NULL OR p.tags @> ARRAY[$7::text]) \
                AND ($8::jsonb IS NULL OR p.metadata_json->'custom' @> $8::jsonb) \
                AND ($9::jsonpath IS NULL OR p.metadata_json->'custom' @? $9::jsonpath) \
+               AND ($10::uuid IS NULL OR p.creator_id = $10) AND (NOT $11::bool OR p.creator_id IS NULL) \
              ORDER BY p.id DESC LIMIT $3",
         ))
         .bind(library.as_uuid())
@@ -3015,6 +3084,8 @@ impl PartRepository for PgParts {
         .bind(tag)
         .bind(field)
         .bind(field_range)
+        .bind(creator)
+        .bind(no_creator)
         .fetch_all(&self.0)
         .await?;
 
@@ -3040,7 +3111,9 @@ impl PartRepository for PgParts {
             tag,
             field,
             field_range,
+            creator,
         } = *grid;
+        let (creator, no_creator) = CreatorFilter::bindings(creator);
         // Same seventeen columns, same LATERALs, same subtree filter.
         // What differs is which parts are candidates and in what order they come back.
         //
@@ -3137,6 +3210,7 @@ impl PartRepository for PgParts {
                   AND ($9::text IS NULL OR p.tags @> ARRAY[$9::text]) \
                   AND ($10::jsonb IS NULL OR p.metadata_json->'custom' @> $10::jsonb) \
                   AND ($11::jsonpath IS NULL OR p.metadata_json->'custom' @? $11::jsonpath) \
+                  AND ($12::uuid IS NULL OR p.creator_id = $12) AND (NOT $13::bool OR p.creator_id IS NULL) \
                   AND ( p.part_number ILIKE $6 \
                      OR p.name ILIKE $6 \
                      OR p.source_path ILIKE $6 \
@@ -3166,6 +3240,8 @@ impl PartRepository for PgParts {
         .bind(tag)
         .bind(field)
         .bind(field_range)
+        .bind(creator)
+        .bind(no_creator)
         .fetch_all(&self.0)
         .await?;
 
@@ -3206,6 +3282,8 @@ impl PgParts {
             .bind(grid.tag)
             .bind(grid.field)
             .bind(grid.field_range)
+            .bind(CreatorFilter::bindings(grid.creator).0)
+            .bind(CreatorFilter::bindings(grid.creator).1)
             .fetch_all(&self.0)
             .await?;
 

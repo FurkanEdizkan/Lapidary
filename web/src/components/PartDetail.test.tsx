@@ -634,6 +634,45 @@ test('the owner adds a creator from "not recorded"; anybody else only reads it',
   vi.unstubAllGlobals()
 })
 
+/** C2: the owner's creator line leads to the creator's page; nobody else is sent the creator, so gets no link. */
+test("the owner's creator links to its page; a shared part's does not", async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const FOTIS = '01a2bde5-4d9b-7231-8d3a-b6ecd36f9102'
+  const pageFor = (part: typeof BRACKET, recordable: boolean) => {
+    const root = createRootRoute({ component: () => <Detail part={part} recordable={recordable} /> })
+    const creator = createRoute({ getParentRoute: () => root, path: '/creators/$creator', component: () => null })
+    const router = createRouter({
+      routeTree: root.addChildren([creator]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    return (
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>
+    )
+  }
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  render(pageFor({ ...BRACKET, creator: 'Fotis Mint', creatorId: FOTIS }, true))
+  const link = await screen.findByRole('link', { name: strings.creators.open('Fotis Mint') })
+  expect(link.getAttribute('href')).toBe(`/creators/${FOTIS}`)
+  // A creator saved here changes the rail's creators and the creators' pages, which read again.
+  const field = screen.getByLabelText(strings.creator.label) as HTMLInputElement
+  fireEvent.change(field, { target: { value: 'Loot Studios' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() =>
+    expect(invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))).toEqual(
+      expect.arrayContaining([JSON.stringify(['facets']), JSON.stringify(['creators']), JSON.stringify(['creator'])]),
+    ),
+  )
+  cleanup()
+  render(pageFor({ ...BRACKET, yours: false, creator: 'Fotis Mint' }, false))
+  expect(await screen.findByText(`${strings.creator.label}: Fotis Mint`)).toBeTruthy()
+  expect(screen.queryByRole('link', { name: strings.creators.open('Fotis Mint') })).toBeNull()
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
 /** A43, for the owner: the part number is typed on the part's page, by its owner, and nowhere else. */
 test('the owner sets the part number with a PUT; anybody else only reads it', async () => {
   const puts: [string, unknown][] = []

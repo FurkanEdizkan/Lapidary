@@ -87,6 +87,8 @@ function renderIndex(
     fieldMin?: string;
     fieldMax?: string;
     onSelectField?: (field: string | null, value: string | null, range?: { min?: string; max?: string }) => void;
+    creator?: string;
+    onSelectCreator?: (creator: string | null) => void;
     client?: QueryClient;
   } = {},
 ) {
@@ -115,6 +117,8 @@ function renderIndex(
         fieldMin={props.fieldMin}
         fieldMax={props.fieldMax}
         onSelectField={props.onSelectField}
+        creator={props.creator}
+        onSelectCreator={props.onSelectCreator}
       />
     ),
   });
@@ -199,6 +203,7 @@ function stubFetch(routes: {
   libraries?: () => Promise<StubResponse>;
   libraryCreate?: () => Promise<StubResponse>;
   facets?: () => Promise<StubResponse>;
+  creator?: (url: string) => Promise<StubResponse>;
   /** `GET /api/libraries/{id}/fields`: the library's custom fields. */
   fields?: () => Promise<StubResponse>;
   retry?: () => Promise<StubResponse>;
@@ -212,6 +217,7 @@ function stubFetch(routes: {
 }) {
   const fetchMock = vi.fn((url: string, init?: { method?: string; body?: string }) => {
     if (url.startsWith("/api/healthz")) return (routes.healthz ?? pending)();
+    if (url.startsWith("/api/creators/")) return (routes.creator ?? pending)(url);
     if (url.startsWith("/api/blob/")) return (routes.blob ?? pending)();
     if (url.endsWith("/bundle/plan")) return (routes.bundlePlan ?? pending)();
     if (init?.method === "DELETE" && url.startsWith("/api/parts/"))
@@ -2567,7 +2573,7 @@ test("a batch that finishes again after a retry refreshes the grid again", async
   await screen.findByRole("article", { name: MOTOR_MOUNT.name });
   // Two pages held, so only a finish refreshes the grid, never a settle tick.
   scrollToEnd();
-  await waitFor(() => expect(client.getQueryData<{ pages: unknown[] }>(["parts", DEFAULT_LIBRARY_ID, null, null, 50, null, null, null, null, null, null, null, "newest"])?.pages.length).toBe(2));
+  await waitFor(() => expect(client.getQueryData<{ pages: unknown[] }>(["parts", DEFAULT_LIBRARY_ID, null, null, 50, null, null, null, null, null, null, null, null, "newest"])?.pages.length).toBe(2));
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const gridRefreshes = () =>
     invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(["parts", DEFAULT_LIBRARY_ID])).length;
@@ -3668,6 +3674,29 @@ test("the library switcher is hidden until there is more than one library", asyn
   expect(screen.queryByRole("combobox", { name: strings.libraries.label })).toBeNull();
 });
 
+/**
+ * C2: a creator is the person's in every library, so switching library keeps it; the format, a word about the old
+ * library's files, goes with everything else below the library.
+ */
+test("switching library keeps the chosen creator and drops the rest", async () => {
+  const FOTIS = "01a2bde5-4d9b-7231-8d3a-b6ecd36f9102";
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])), libraries: ok(LIBRARIES), facets: ok({ formats: [], materials: [], tags: [] }) });
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [`/?creator=${FOTIS}&format=stl`] }),
+  });
+  render(
+    <QueryClientProvider client={newClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await openMenu(strings.toolbar.library);
+  fireEvent.change(await screen.findByRole("combobox", { name: strings.libraries.label }), {
+    target: { value: SECOND_LIBRARY_ROW.id },
+  });
+  await waitFor(() => expect(router.state.location.search).toEqual({ library: SECOND_LIBRARY_ROW.id, creator: FOTIS }));
+});
+
 /** With two, it appears — and says how many models each holds, so it points somewhere. */
 test("with two libraries the switcher appears and names what is in each", async () => {
   stubFetch({
@@ -4068,7 +4097,9 @@ test("setting the creator of a selection asks for a name and sends it for each p
         : { ok: true, status: 200, json: async () => ({ name: "Loot Studios" }) };
     },
   });
-  renderIndex();
+  const client = newClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  renderIndex({ client });
   fireEvent.click(await screen.findByRole("button", { name: strings.selection.toggle }));
   fireEvent.click(
     await screen.findByRole("checkbox", { name: strings.selection.selectPart(MOTOR_MOUNT.name) }),
@@ -4097,6 +4128,9 @@ test("setting the creator of a selection asks for a name and sends it for each p
   );
   expect(sent).toHaveLength(2);
   expect(screen.getByText(strings.selection.count(1))).toBeTruthy();
+  // The rail's creators and the creators' pages read again (C2).
+  const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+  expect(keys).toEqual(expect.arrayContaining([JSON.stringify(["facets", DEFAULT_LIBRARY_ID]), JSON.stringify(["creators", DEFAULT_LIBRARY_ID]), JSON.stringify(["creator"])]));
 });
 
 /**
@@ -4337,6 +4371,84 @@ test("the tag facet lists what people tagged, and a chosen tag narrows the grid"
   expect(urls().some((url) => url.includes("/facets") && url.includes("tag=welding+jig"))).toBe(true);
   fireEvent.click(jig);
   expect(onSelectTag).toHaveBeenCalledWith(null);
+});
+
+/**
+ * C2: the creators, by name with the parts nobody made last, narrowed by the other filters; a chosen one rides on the
+ * grid's and the facets' reads. One chosen that dropped out of the list is named by its own read, or said to be gone.
+ */
+test("the creator facet names each creator, and a chosen one narrows the grid", async () => {
+  const FOTIS = "01a2bde5-4d9b-7231-8d3a-b6ecd36f9102";
+  const fetchMock = stubFetch({
+    parts: ok(page([])),
+    facets: ok({
+      formats: [{ value: "stl", count: 3 }],
+      materials: [],
+      tags: [],
+      creators: [
+        { value: FOTIS, count: 2, label: "Fotis Mint" },
+        { value: "none", count: 1 },
+      ],
+    }),
+  });
+  const onSelectCreator = vi.fn();
+  renderIndex({ creator: FOTIS, onSelectCreator });
+
+  const fotis = await screen.findByRole("button", { name: strings.facets.creatorOption("Fotis Mint", 2) });
+  expect(fotis.getAttribute("aria-pressed")).toBe("true");
+  const nobody = screen.getByRole("button", { name: strings.facets.creatorOption(strings.facets.noCreator, 1) });
+  const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
+  await waitFor(() => expect(urls().some((url) => url.includes("/parts?") && url.includes(`creator=${FOTIS}`))).toBe(true));
+  expect(urls().some((url) => url.includes("/facets") && url.includes(`creator=${FOTIS}`))).toBe(true);
+  expect(screen.getByRole("link", { name: strings.creators.all })).toBeDefined();
+  fireEvent.click(nobody);
+  expect(onSelectCreator).toHaveBeenCalledWith("none");
+  fireEvent.click(fotis);
+  expect(onSelectCreator).toHaveBeenCalledWith(null);
+  // Its name came with the facets: nothing asked for it on its own.
+  expect(urls().some((url) => url.startsWith("/api/creators/"))).toBe(false);
+});
+
+test("a chosen creator outside the facet is named by its own read, or said to be gone", async () => {
+  const MERGED = "01a2bde5-4d9b-7231-8d3a-b6ecd36f9199";
+  const facets = ok({ formats: [], materials: [], tags: [], creators: [{ value: "none", count: 4 }] });
+  stubFetch({
+    parts: ok(page([])),
+    facets,
+    creator: async () => ({ ok: true, status: 200, json: async () => ({ id: MERGED, name: "Loot Studios", aliases: [], sites: [], parts: 9 }) }),
+  });
+  const { unmount } = renderIndex({ creator: MERGED });
+  expect(await screen.findByRole("button", { name: strings.facets.creatorOption("Loot Studios", 0) })).toBeDefined();
+  unmount();
+
+  stubFetch({
+    parts: ok(page([])),
+    facets,
+    creator: async () => ({ ok: false, status: 404, json: async () => ({ reason: "noSuchCreator" }) }),
+  });
+  renderIndex({ creator: MERGED });
+  expect(await screen.findByRole("button", { name: strings.facets.creatorOption(strings.facets.creatorGone, 0) })).toBeDefined();
+});
+
+test("a library where nobody is recorded offers no creator facet", async () => {
+  stubFetch({
+    parts: ok(page([])),
+    facets: ok({ formats: [{ value: "stl", count: 4 }], materials: [], tags: [], creators: [{ value: "none", count: 4 }] }),
+  });
+  renderIndex();
+  await screen.findByRole("button", { name: strings.facets.option("stl", 4) });
+  expect(screen.queryByRole("heading", { name: strings.facets.creator })).toBeNull();
+  expect(screen.queryByRole("link", { name: strings.creators.all })).toBeNull();
+});
+
+test("No creator, chosen where nobody is recorded, shows its real count", async () => {
+  stubFetch({
+    parts: ok(page([])),
+    facets: ok({ formats: [{ value: "stl", count: 4 }], materials: [], tags: [], creators: [{ value: "none", count: 4 }] }),
+  });
+  renderIndex({ creator: "none" });
+  const nobody = await screen.findByRole("button", { name: strings.facets.creatorOption(strings.facets.noCreator, 4) });
+  expect(nobody.getAttribute("aria-pressed")).toBe("true");
 });
 
 /**

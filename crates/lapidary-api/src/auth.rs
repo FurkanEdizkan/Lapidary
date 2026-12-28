@@ -160,7 +160,10 @@ async fn scope(db: &PgPool, user: &CurrentUser, method: &Method, path: &str) -> 
     else {
         return None;
     };
-    let scoped = matches!(kind, "libraries" | "parts" | "revisions" | "folders");
+    let scoped = matches!(
+        kind,
+        "libraries" | "parts" | "revisions" | "folders" | "creators"
+    );
     // Fail closed (A38): an id written any other way — percent-encoded, above all — is decoded by the router into the
     // same id, so letting it through unchecked handed the handler somebody else's part. Every id here is a plain uuid.
     let Ok(id) = uuid::Uuid::parse_str(id) else {
@@ -188,6 +191,13 @@ async fn scope(db: &PgPool, user: &CurrentUser, method: &Method, path: &str) -> 
                     .map(|_| crate::folders::no_such_folder())),
                 None => Ok(None),
             },
+            // A creator is its owner's alone (C2): nobody else reaches it, an admin included, and shared parts do not
+            // share their creator. An id naming nothing is left to the handler, which answers the same 404.
+            "creators" => Ok(lapidary_db::PgCreators(db.clone())
+                .owner(lapidary_core::CreatorId::from_uuid(id))
+                .await?
+                .filter(|owner| *owner != user.id)
+                .map(|_| crate::creator::no_such_creator())),
             _ => Ok(None),
         }
     };

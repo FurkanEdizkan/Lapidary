@@ -131,6 +131,7 @@ export async function fetchParts(
   fieldValue?: string,
   fieldMin?: string,
   fieldMax?: string,
+  creator?: string,
 ): Promise<PartsPage> {
   // Keyset, not offset: `after` is the previous page's last id, and the server orders by
   // id descending. Omitted entirely rather than sent empty — the route reads its absence
@@ -156,6 +157,7 @@ export async function fetchParts(
   if (typeof material === 'string' && material.length > 0) query.set('material', material)
   if (typeof tag === 'string' && tag.length > 0) query.set('tag', tag)
   setField(query, field, fieldValue, fieldMin, fieldMax)
+  if (typeof creator === 'string' && creator.length > 0) query.set('creator', creator)
   const suffix = query.size === 0 ? '' : `?${query}`
   const response = await fetch(`/api/libraries/${encodeURIComponent(library)}/parts${suffix}`)
   if (!response.ok) {
@@ -180,6 +182,7 @@ export async function fetchFacets(
   fieldValue?: string,
   fieldMin?: string,
   fieldMax?: string,
+  creator?: string,
 ): Promise<Facets> {
   const query = new URLSearchParams()
   if (typeof folderId === 'string' && folderId.length > 0) query.set('folderId', folderId)
@@ -190,6 +193,7 @@ export async function fetchFacets(
   if (typeof material === 'string' && material.length > 0) query.set('material', material)
   if (typeof tag === 'string' && tag.length > 0) query.set('tag', tag)
   setField(query, field, fieldValue, fieldMin, fieldMax)
+  if (typeof creator === 'string' && creator.length > 0) query.set('creator', creator)
   const suffix = query.size === 0 ? '' : `?${query}`
   const response = await fetch(`/api/libraries/${encodeURIComponent(library)}/facets${suffix}`)
   if (!response.ok) {

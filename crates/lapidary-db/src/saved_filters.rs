@@ -1,7 +1,9 @@
 //! Saved filters: a name for a set of the grid's filters, kept per library, in an order people choose.
 //!
-//! This crate stores the filters and does not read inside them, with one exception: whether the
-//! category a filter names is still there. What a filter may hold is the API's decision (`lapidary-api`'s
+//! This crate stores the filters and does not read inside them, with two exceptions: whether the
+//! category a filter names is still there, and a creator merged into another (`PgCreators::merge`, and a clash when an
+//! account is deleted; C2), whose
+//! filters are rewritten to name the one it joined. What a filter may hold is the API's decision (`lapidary-api`'s
 //! `filters.rs`), made once, before anything is written.
 
 use crate::DbError;

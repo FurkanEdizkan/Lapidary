@@ -104,6 +104,8 @@ pub enum FacetKind {
     Format,
     Material,
     Tag,
+    /// Who made the parts (C2): each value a creator's id, labelled with its name, or `none`.
+    Creator,
 }
 
 /// One widget asked for, under the key the layout knows it by.
@@ -641,6 +643,10 @@ async fn one_facet(
                 .tag_facet(library, None, None, None, None, None, None)
                 .await
         }
+        FacetKind::Creator => parts
+            .facets(library, None, None, None, None, None, None, None, None)
+            .await
+            .map(|facets| facets.creators),
     };
     let mut values = read.map_err(|err| failed(&err, "dashboard facet read failed"))?;
     values.sort_by_key(|value| std::cmp::Reverse(value.count));
@@ -651,6 +657,7 @@ async fn one_facet(
             .map(|value| FacetValue {
                 value: value.value,
                 count: value.count,
+                label: value.label,
             })
             .collect(),
     ))

@@ -59,6 +59,10 @@ pub struct PartDetail {
     /// Who made it, as the owner's creator is spelt (C1). `None` is shown as "not recorded", never blocking anything;
     /// a person the part is shared with reads the owner's name as text.
     pub creator: Option<String>,
+    /// That creator, for its page (C2). Sent to the owner only: a creator is the owner's, and its page is too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub creator_id: Option<lapidary_core::CreatorId>,
     /// The tags a person gave the part, in their order. Empty when nobody has.
     pub tags: Vec<String>,
     /// What the part is made of: what a person typed, or else what its file states. The materials
@@ -190,6 +194,9 @@ pub async fn detail(
             // read is recorded by the blob route that serves it.
             let mut detail = to_detail(row);
             detail.yours = yours;
+            if !yours {
+                detail.creator_id = None;
+            }
             // One more `part` row read, not a source file: still the open path. `of_part` answers
             // only where the part holds exactly one material with a density, which is the only
             // case a single mass means anything at all.
@@ -233,6 +240,7 @@ fn to_detail(row: PartDetailRow) -> PartDetail {
         name: row.name,
         part_number: row.part_number,
         creator: row.creator,
+        creator_id: row.creator_id,
         tags: row.tags,
         materials: row.materials,
         materials_typed: row.materials_typed,
