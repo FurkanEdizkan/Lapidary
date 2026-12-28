@@ -792,11 +792,14 @@ export function Index({
     },
     onError: () => setLinkNote(strings.importLink.failed),
   })
+  // One transfer at a time, decided here once: both pickers are disabled while either runs, and a drop or a
+  // pick that reaches a guard anyway is refused, because a second transfer would race the first for the progress
+  // line and the batch it hands over. The refusal names what is running.
+  const transferring = upload.isPending || importing.isPending
+  const refuseBusy = () => setUploadNote(importing.isPending ? strings.upload.busyImport : strings.upload.busy)
   const startUpload = (picked: PickedFile[]) => {
-    // One at a time: the Upload button is busy while one runs, but a drop reaches here all the same, and a
-    // second transfer would race the first for the progress line and the batch it hands over.
-    if (upload.isPending || importing.isPending) {
-      setUploadNote(strings.upload.busy)
+    if (transferring) {
+      refuseBusy()
       return
     }
     setUploadNote(picked.length === 0 ? strings.upload.empty : null)
@@ -896,7 +899,7 @@ export function Index({
             onSelectLibrary={onSelectLibrary}
             onImport={() => bundlePicker.current?.click()}
             onImportLink={() => setLinking(true)}
-            importBusy={importing.isPending}
+            importBusy={transferring}
           />
           <button type="button" onClick={() => setAdding(true)} className={QUIET}>
             {strings.addModels.button}
@@ -907,7 +910,7 @@ export function Index({
         <UploadButton
           onFiles={() => filePicker.current?.click()}
           onFolder={() => picker.current?.click()}
-          busy={upload.isPending}
+          busy={transferring}
           progress={uploading}
         />
       }
@@ -1058,7 +1061,7 @@ export function Index({
             const file = event.target.files?.[0]
             event.target.value = ''
             if (file === undefined) return
-            if (upload.isPending || importing.isPending) setUploadNote(strings.upload.busy)
+            if (transferring) refuseBusy()
             else importing.mutate(file)
           }}
         />

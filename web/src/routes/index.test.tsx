@@ -4362,14 +4362,52 @@ test("a drop while a bundle imports is refused with a sentence, not uploaded bes
   fireEvent.change(bundle, { target: { files: [new File(["PK"], "fixture-plates.zip")] } });
   await waitFor(() => expect(importBundle).toHaveBeenCalledTimes(1));
 
+  // A real drop on the window, through DropOverlay's own handler, not the folder picker beside it.
+  const vee = new File(["solid vee\nendsolid vee\n"], "vee-block-40x30-vb-4012.stl");
+  const entry = { isFile: true, isDirectory: false, fullPath: `/${vee.name}`, file: (done: (f: File) => void) => done(vee) };
+  fireEvent.drop(window, { dataTransfer: { types: ["Files"], items: [{ webkitGetAsEntry: () => entry }] } });
+
+  expect(await screen.findByText(strings.upload.busyImport)).toBeDefined();
+  expect(uploadFiles).not.toHaveBeenCalled();
+  fireEvent.change(bundle, { target: { files: [new File(["PK"], "jaw-set.zip")] } });
+  expect(importBundle).toHaveBeenCalledTimes(1);
+  vi.mocked(importBundle).mockReset();
+});
+
+test("a bundle chosen while an upload runs is refused, and neither transfer can be opened beside the other", async () => {
+  vi.mocked(uploadFiles).mockReset();
+  vi.mocked(uploadFiles).mockReturnValue(new Promise(() => {}));
+  vi.mocked(importBundle).mockReset();
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  await waitFor(() => expect(document.querySelector("input[webkitdirectory]")).not.toBeNull());
   fireEvent.change(document.querySelector("input[webkitdirectory]") as HTMLInputElement, {
     target: { files: [new File(["solid vee\nendsolid vee\n"], "vee-block-40x30-vb-4012.stl")] },
   });
-  fireEvent.change(bundle, { target: { files: [new File(["PK"], "jaw-set.zip")] } });
+  await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(1));
+
+  const menu = await openMenu(strings.toolbar.library);
+  expect(within(menu).getByRole("button", { name: strings.toolbar.importBundle })).toHaveProperty("disabled", true);
+  const bundle = document.querySelector('input[accept=".zip,application/zip"]') as HTMLInputElement;
+  fireEvent.change(bundle, { target: { files: [new File(["PK"], "fixture-plates.zip")] } });
 
   expect(await screen.findByText(strings.upload.busy)).toBeDefined();
-  expect(uploadFiles).not.toHaveBeenCalled();
-  expect(importBundle).toHaveBeenCalledTimes(1);
+  expect(importBundle).not.toHaveBeenCalled();
+  vi.mocked(uploadFiles).mockReset();
+});
+
+test("Upload cannot be opened while a bundle imports", async () => {
+  vi.mocked(importBundle).mockReset();
+  vi.mocked(importBundle).mockReturnValue(new Promise(() => {}));
+  stubFetch({ healthz: ok(HEALTHY), parts: ok(page([])) });
+  renderIndex();
+  const upload = await screen.findByRole("button", { name: strings.toolbar.upload });
+  expect(upload).toHaveProperty("disabled", false);
+  const bundle = document.querySelector('input[accept=".zip,application/zip"]') as HTMLInputElement;
+  fireEvent.change(bundle, { target: { files: [new File(["PK"], "fixture-plates.zip")] } });
+  await waitFor(() => expect(importBundle).toHaveBeenCalledTimes(1));
+
+  await waitFor(() => expect(upload).toHaveProperty("disabled", true));
   vi.mocked(importBundle).mockReset();
 });
 

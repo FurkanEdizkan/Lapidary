@@ -72,19 +72,19 @@ export function ImportDialog({
   const settings = useQuery({ queryKey: ['import-settings'], queryFn: fetchImportSettings })
   const fetching = fetchDetails ?? settings.data?.fetchDetails ?? false
 
-  // How many of the picked paths were added before a failure, so a part-way add still scans what it added.
-  const added = useRef(0)
+  // The picked paths added before a failure, so a part-way add still scans them and leaves only the rest ticked.
+  const added = useRef<string[]>([])
   const add = useMutation({
     mutationFn: async (paths: string[]) => {
       const page = pageUrl.trim()
-      added.current = 0
+      added.current = []
       for (const at of paths) {
         const source = await addSource(library, {
           path: at,
           pageUrl: page === '' ? null : page,
           fetchDetails: page !== '' && fetching,
         })
-        added.current += 1
+        added.current.push(at)
         for (const picture of pictures) await addSourcePicture(library, source.id, picture)
       }
       return paths.length
@@ -94,14 +94,18 @@ export function ImportDialog({
       setPicked([])
       setPictures([])
       setPageUrl('')
-      onScan()
     },
     onError: (error) => {
-      setNote(said(error, strings.addModels.addFailed))
-      if (added.current > 0) onScan()
+      const went = added.current
+      const why = said(error, strings.addModels.addFailed)
+      setNote(went.length === 0 ? why : strings.addModels.partlyAdded(went, why))
+      setPicked((now) => now.filter((at) => !went.includes(at)))
     },
     // Settled rather than succeeded: an add that failed part-way still added the paths before it.
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['sources', library] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['sources', library] })
+      if (added.current.length > 0) onScan()
+    },
   })
   const remove = useMutation({
     mutationFn: (source: string) => removeSource(library, source),
