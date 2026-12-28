@@ -900,16 +900,29 @@ function Creator({ part, recordable, page }: { part: PartDetailData; recordable:
   const quiet = page ? 'mt-1.5 text-sm text-[var(--color-dim)]' : 'mt-1 text-sm text-[var(--color-muted)]'
   if (recordable && (stored !== '' || adding)) {
     return (
-      <TypedLine
-        part={part}
-        stored={stored}
-        label={strings.creator.label}
-        placeholder={strings.creator.placeholder}
-        maxLength={120}
-        failed={strings.creator.failed}
-        save={(next) => setCreator(part.id, next)}
-        autoFocus={adding}
-      />
+      <>
+        <TypedLine
+          part={part}
+          stored={stored}
+          label={strings.creator.label}
+          placeholder={strings.creator.placeholder}
+          maxLength={120}
+          failed={strings.creator.failed}
+          save={(next) => setCreator(part.id, next)}
+          autoFocus={adding}
+        />
+        {/* The creator's page (C2): its owner's only, which is the only one sent its id. */}
+        {part.creatorId === undefined || stored === '' ? null : (
+          <Link
+            to="/creators/$creator"
+            params={{ creator: part.creatorId }}
+            search={part.library === homeLibrary() ? {} : { library: part.library }}
+            className="ease-mechanical mt-1 inline-block text-xs text-[var(--color-muted)] underline underline-offset-2 duration-[var(--duration-fast)] hover:text-[var(--color-bright)]"
+          >
+            {strings.creators.open(stored)}
+          </Link>
+        )}
+      </>
     )
   }
   return (

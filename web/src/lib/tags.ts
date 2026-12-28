@@ -60,12 +60,12 @@ export async function fetchRelatedTags(library: LibraryId, tag: string): Promise
  * page does not depend on it. A count order with no tie-break puts two equal tags in whichever order
  * the query planner felt like, and a list that reorders itself between loads is a list nobody trusts.
  */
-export function byCount(tags: readonly TagCount[]): TagCount[] {
+export function byCount<T extends TagCount>(tags: readonly T[]): T[] {
   return [...tags].sort((a, b) => b.count - a.count || compare(a.value, b.value))
 }
 
 /** A to Z, as a reader of the language orders it — `localeCompare`, so `Éclair` is not after `Zulu`. */
-export function byName(tags: readonly TagCount[]): TagCount[] {
+export function byName<T extends Pick<TagCount, 'value'>>(tags: readonly T[]): T[] {
   return [...tags].sort((a, b) => compare(a.value, b.value))
 }
 
@@ -94,8 +94,8 @@ export function initialOf(tag: string): string {
  * The name-ordered list cut into letter groups, in the order the groups appear. Built from the sorted
  * list rather than from an alphabet, so a letter no tag starts with gets no heading and no dead link.
  */
-export function byInitial(tags: readonly TagCount[]): { initial: string; tags: TagCount[] }[] {
-  const groups: { initial: string; tags: TagCount[] }[] = []
+export function byInitial<T extends Pick<TagCount, 'value'>>(tags: readonly T[]): { initial: string; tags: T[] }[] {
+  const groups: { initial: string; tags: T[] }[] = []
   for (const tag of byName(tags)) {
     const initial = initialOf(tag.value)
     const last = groups.at(-1)

@@ -25,6 +25,7 @@ import {
   importLink,
   UploadRefused,
 } from '../lib/api'
+import { fetchCreator } from '../lib/creators'
 import { FieldFilters } from '../components/Fields'
 import {
   densityFor,
@@ -117,6 +118,8 @@ export type GridSearch = {
   fieldValue?: string
   fieldMin?: string
   fieldMax?: string
+  /** One creator's id, or `none` (C2). */
+  creator?: string
 }
 
 /** `validateSearch` for both routes that draw the grid, so neither can read a parameter differently. */
@@ -134,6 +137,7 @@ export function validateGridSearch(search: Record<string, unknown>): GridSearch 
     const fieldValue = searchText(search.fieldValue)
     const fieldMin = searchText(search.fieldMin)
     const fieldMax = searchText(search.fieldMax)
+    const creator = searchText(search.creator)
     return {
       ...(typeof batch === 'string' && batch.length > 0 ? { batch } : {}),
       // Absent, never empty. No category selected is the whole library, which the parts
@@ -181,6 +185,8 @@ export function validateGridSearch(search: Record<string, unknown>): GridSearch 
             ...(fieldMax === undefined ? {} : { fieldMax }),
           }
         : {}),
+      // A creator's id or `none`, which the server checks: anything else is its 400, said by the grid.
+      ...(creator === undefined ? {} : { creator }),
     }
   }
 }
@@ -213,7 +219,7 @@ function RouteComponent() {
  * and a navigate bound to `/` would write the tag page's changes to the wrong path.
  */
 export function useGridWiring(search: GridSearch, pathTag?: string): Parameters<typeof Index>[0] {
-  const { batch, folderId, q, library, format, material, tag, part, field, fieldValue, fieldMin, fieldMax } = search
+  const { batch, folderId, q, library, format, material, tag, part, field, fieldValue, fieldMin, fieldMax, creator } = search
   const navigate = useNavigate()
   /*
     Where a change lands. **Every navigation names its route**, because the two routes that draw this
@@ -243,8 +249,9 @@ export function useGridWiring(search: GridSearch, pathTag?: string): Parameters<
       // Everything below a library belongs to it: a category id and a search from the old one mean
       // nothing in the new one, and carrying them over would filter the new library by a folder it
       // does not have. The tag survives, because a tag is a word and not an id — the new library may
-      // well have it, and its page says plainly when it does not.
-      stay(() => ({ library: next === homeLibrary() ? undefined : next })),
+      // well have it, and its page says plainly when it does not. So does the creator (C2): a creator is the
+      // person's in every library they have.
+      stay((previous) => ({ library: next === homeLibrary() ? undefined : next, creator: previous.creator })),
     onSelectFolder: (folder) =>
       stay((previous) => ({ ...previous, folderId: folder ?? undefined, part: undefined })),
     material,
@@ -279,6 +286,9 @@ export function useGridWiring(search: GridSearch, pathTag?: string): Parameters<
     format,
     onSelectFormat: (value) =>
       stay((previous) => ({ ...previous, format: value ?? undefined, part: undefined })),
+    creator,
+    onSelectCreator: (value) =>
+      stay((previous) => ({ ...previous, creator: value ?? undefined, part: undefined })),
     part,
     onOpenPart: (id) =>
       stay(
@@ -327,6 +337,8 @@ export function Index({
   fieldMin,
   fieldMax,
   onSelectField,
+  creator,
+  onSelectCreator,
   part,
   onOpenPart,
   onApplyFilter,
@@ -353,6 +365,9 @@ export function Index({
   /** The tag the grid is narrowed to, as the URL carries it. Absent is every tag. */
   tag?: string
   onSelectTag?: (tag: string | null) => void
+  /** The creator the grid is narrowed to (C2): an id, or `none`. Absent is everybody's. */
+  creator?: string
+  onSelectCreator?: (creator: string | null) => void
   /** A custom field offered as a filter, and the value it must hold or, for a number, the range it lies in. */
   field?: string
   fieldValue?: string
@@ -477,9 +492,9 @@ export function Index({
     // `pageSize` is in the key: changing it changes what a page *is*, so the pages already
     // held describe a different question and re-using them would show 50-card pages under a
     // grid that says 250.
-    queryKey: ['parts', library, folderId ?? null, q ?? null, pageSize, format ?? null, material ?? null, tag ?? null, field ?? null, fieldValue ?? null, fieldMin ?? null, fieldMax ?? null, order],
+    queryKey: ['parts', library, folderId ?? null, q ?? null, pageSize, format ?? null, material ?? null, tag ?? null, field ?? null, fieldValue ?? null, fieldMin ?? null, fieldMax ?? null, creator ?? null, order],
     queryFn: ({ pageParam }) =>
-      fetchParts(library, pageParam, folderId, q, pageSize, format, order, material, tag, field, fieldValue, fieldMin, fieldMax),
+      fetchParts(library, pageParam, folderId, q, pageSize, format, order, material, tag, field, fieldValue, fieldMin, fieldMax, creator),
     initialPageParam: undefined as PartId | undefined,
     getNextPageParam: (last) => last.next ?? undefined,
   })
@@ -558,7 +573,7 @@ export function Index({
   // Ids picked out of one grid mean nothing in another: a category, format, field filter (A40) or search that
   // changes which parts are on screen would otherwise leave hidden parts selected, and a
   // bulk action would reach parts nobody can see. Sort only reorders, so it keeps them.
-  const scope = [library, folderId ?? '', format ?? '', material ?? '', tag ?? '', q ?? '', field ?? '', fieldValue ?? '', fieldMin ?? '', fieldMax ?? ''].join('\u0000')
+  const scope = [library, folderId ?? '', format ?? '', material ?? '', tag ?? '', q ?? '', field ?? '', fieldValue ?? '', fieldMin ?? '', fieldMax ?? '', creator ?? ''].join('\u0000')
   const [selectionScope, setSelectionScope] = useState(scope)
   if (scope !== selectionScope) {
     setSelectionScope(scope)
@@ -943,7 +958,7 @@ export function Index({
           */}
           <SavedFilters
             library={library}
-            current={filtersOf({ q, folderId, format, material, tag, field, fieldValue, fieldMin, fieldMax })}
+            current={filtersOf({ q, folderId, format, material, tag, field, fieldValue, fieldMin, fieldMax, creator })}
             onApply={(search) => onApplyFilter?.(search)}
           />
           <Facets
@@ -957,9 +972,11 @@ export function Index({
             fieldValue={fieldValue}
             fieldMin={fieldMin}
             fieldMax={fieldMax}
+            creator={creator}
             onSelectFormat={(value) => onSelectFormat?.(value)}
             onSelectMaterial={(value) => onSelectMaterial?.(value)}
             onSelectTag={(value) => onSelectTag?.(value)}
+            onSelectCreator={(value) => onSelectCreator?.(value)}
             onSelectField={(key, value, range) => onSelectField?.(key, value, range)}
           />
           <FolderTree
@@ -1161,7 +1178,7 @@ export function Index({
           ) : (
             <EmptyLibrary
               filtered={folderId !== undefined}
-              narrowed={format !== undefined || material !== undefined || tag !== undefined || field !== undefined}
+              narrowed={format !== undefined || material !== undefined || tag !== undefined || field !== undefined || creator !== undefined}
               categoryName={selectedFolderName}
               query={q ?? null}
               onWiden={() => onSelectFolder?.(null)}
@@ -1695,7 +1712,7 @@ function FilterGone({
 /** The refusals of a field filter itself, which the grid names. Any other failure of the facets says so. */
 const FIELD_REFUSALS: readonly string[] = ['notAFilter', 'wrongType', 'notARange', 'valueAndRange', 'emptyRange']
 
-const FILTER_KEYS = ['q', 'folderId', 'format', 'material', 'tag', 'field', 'fieldValue', 'fieldMin', 'fieldMax'] as const
+const FILTER_KEYS = ['q', 'folderId', 'format', 'material', 'tag', 'field', 'fieldValue', 'fieldMin', 'fieldMax', 'creator'] as const
 
 /** The grid's filters as a saved filter holds them: only the ones that are set. */
 function filtersOf(filters: { [key in (typeof FILTER_KEYS)[number]]?: string }): FilterSearch {
@@ -1732,9 +1749,11 @@ function Facets({
   fieldValue,
   fieldMin,
   fieldMax,
+  creator,
   onSelectFormat,
   onSelectMaterial,
   onSelectTag,
+  onSelectCreator,
   onSelectField,
 }: {
   library: LibraryId
@@ -1747,15 +1766,33 @@ function Facets({
   fieldValue?: string
   fieldMin?: string
   fieldMax?: string
+  creator?: string
   onSelectFormat: (format: string | null) => void
   onSelectMaterial: (material: string | null) => void
   onSelectTag: (tag: string | null) => void
+  onSelectCreator: (creator: string | null) => void
   onSelectField: (field: string | null, value: string | null, range?: { min?: string; max?: string }) => void
 }) {
   const facets = useQuery({
-    queryKey: ['facets', library, folderId ?? null, q ?? null, format ?? null, material ?? null, tag ?? null, field ?? null, fieldValue ?? null, fieldMin ?? null, fieldMax ?? null],
-    queryFn: () => fetchFacets(library, folderId, q, format, material, tag, field, fieldValue, fieldMin, fieldMax),
+    queryKey: ['facets', library, folderId ?? null, q ?? null, format ?? null, material ?? null, tag ?? null, field ?? null, fieldValue ?? null, fieldMin ?? null, fieldMax ?? null, creator ?? null],
+    queryFn: () => fetchFacets(library, folderId, q, format, material, tag, field, fieldValue, fieldMin, fieldMax, creator),
   })
+  // The creators are narrowed by the other filters, so the one chosen can drop out of the list and leave only its id.
+  // Its name is then asked for on its own; `null` is a creator merged away, or never this person's.
+  const creators = facets.data?.creators ?? []
+  // A library where nobody is recorded has only `none`, which is no choice to offer.
+  const anyCreator = creators.some(({ value }) => value !== 'none')
+  const labels = new Map(creators.map(({ value, label }) => [value, label]))
+  const chosen = useQuery({
+    queryKey: ['creator', creator ?? null],
+    queryFn: () => fetchCreator(creator ?? ''),
+    enabled: facets.data !== undefined && creator !== undefined && creator !== 'none' && !labels.has(creator),
+  })
+  const creatorName = (value: string) =>
+    value === 'none'
+      ? strings.facets.noCreator
+      : (labels.get(value) ??
+        (chosen.data === undefined ? strings.facets.creatorLoading : (chosen.data?.name ?? strings.facets.creatorGone)))
   if (facets.isError) {
     // A field filter the server refuses fails the facets with the grid, and the grid says why and offers the way
     // out, where "reload to try again" would not help.
@@ -1817,6 +1854,26 @@ function Facets({
           </Link>
         </p>
       )}
+      <FacetList
+        id="creator-facet"
+        title={strings.facets.creator}
+        values={anyCreator ? creators : []}
+        selected={creator}
+        onSelect={onSelectCreator}
+        name={creatorName}
+        option={(value, count) => strings.facets.creatorOption(creatorName(value), count)}
+      />
+      {anyCreator ? (
+        <p className="mb-6 -mt-4">
+          <Link
+            to="/creators"
+            search={library === homeLibrary() ? {} : { library }}
+            className="ease-mechanical inline-block rounded-sm px-2 text-xs text-[var(--color-muted)] duration-[var(--duration-fast)] hover:text-[var(--color-bright)]"
+          >
+            {strings.creators.all}
+          </Link>
+        </p>
+      ) : null}
       <FieldFilters
         library={library}
         field={field}

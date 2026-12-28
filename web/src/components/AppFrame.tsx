@@ -30,10 +30,19 @@ export function BrandMark({ filled = false }: { filled?: boolean }) {
 }
 
 /**
- * Where a page is. The first six are the pages a place names; `part` and `tags` are pages inside Parts (a part's
- * own page, the tag index), which mark Parts without being it, so Parts stays a link there (A21).
+ * Where a page is. The first six are the pages a place names; `part`, `tags` and `creators` are pages inside Parts (a
+ * part's own page, the tag and creator indexes), which mark Parts without being it, so Parts stays a link there (A21).
  */
-export type Place = 'parts' | 'dashboard' | 'sharedWithMe' | 'siteSettings' | 'profile' | 'people' | 'part' | 'tags'
+export type Place =
+  | 'parts'
+  | 'dashboard'
+  | 'sharedWithMe'
+  | 'siteSettings'
+  | 'profile'
+  | 'people'
+  | 'part'
+  | 'tags'
+  | 'creators'
 
 /** Which mark the header shows for a page: one of the three places, or the account button for its pages. */
 type Marked = 'parts' | 'dashboard' | 'sharedWithMe' | 'account'
@@ -43,6 +52,7 @@ function markedFor(current: Place | undefined): Marked | undefined {
     case 'parts':
     case 'part':
     case 'tags':
+    case 'creators':
       return 'parts'
     case 'dashboard':
     case 'sharedWithMe':

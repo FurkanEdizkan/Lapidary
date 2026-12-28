@@ -574,6 +574,7 @@ export const strings = {
     facetFormatLabel: 'Formats',
     facetMaterialLabel: 'Materials',
     facetTagLabel: 'Tags',
+    facetCreatorLabel: 'Creators',
     queueLabel: 'Jobs',
     /** A few of a library's parts, drawn once a visit (H5). */
     randomLabel: 'A few at random',
@@ -1350,7 +1351,15 @@ export const strings = {
       count === null
         ? value
         : `${value}, ${count.toLocaleString('en-US')} ${count === 1 ? 'part' : 'parts'}`,
-    failed: 'Could not load the formats, materials and tags in this library. Reload to try again.',
+    creator: 'Creator',
+    /** The parts nobody is recorded as having made (C2). */
+    noCreator: 'No creator',
+    /** A creator chosen in the URL that the server no longer has: merged away, or never the person's. */
+    creatorGone: 'A creator no longer there',
+    creatorLoading: 'Loading the creator…',
+    creatorOption: (name: string, count: number | null) =>
+      count === null ? name : `${name}, ${count.toLocaleString('en-US')} ${count === 1 ? 'part' : 'parts'}`,
+    failed: 'Could not load the formats, materials, tags and creators in this library. Reload to try again.',
   },
   folders: {
     title: 'Categories',
@@ -2029,6 +2038,53 @@ export const strings = {
    * application, and a person scanning a library of miniatures and terrain calls them models. The
    * grid and the part page keep saying "part", which is what the data calls them.
    */
+  /** `/creators` and one creator's page (C2). */
+  creators: {
+    title: 'Creators — Lapidary',
+    /** One creator's tab: the name first, for the reason `tagIndex.tagTitle` gives. */
+    creatorTitle: (name: string) => `${name} — Lapidary`,
+    heading: 'Creators',
+    lead: 'Who made the models in this library, and how many each made. A creator is yours in every library you have, and a name spelt another way is the same creator.',
+    models: (parts: number) => `${parts.toLocaleString('en-US')} ${parts === 1 ? 'model' : 'models'}`,
+    order: 'Order',
+    byCount: 'Most models',
+    byName: 'A to Z',
+    jump: 'Jump to a letter',
+    otherInitial: 'Numbers and symbols',
+    none: 'No model in this library has a creator yet. Open a model and say who made it, or give a creator to a whole import, and they will be here.',
+    openModels: 'Open a model',
+    loading: 'Loading the creators…',
+    failed: 'Could not load this library’s creators. Check that the api service is running, then reload.',
+    /** The link out of the grid’s filter panel. */
+    all: 'All creators…',
+    /** The link back, from one creator’s page. */
+    back: 'All creators',
+    /** The part page's way to its creator's page. */
+    open: (name: string) => `Every model by ${name}`,
+    /** One creator's page. */
+    aliases: 'Also written as',
+    sites: 'Imported from',
+    parts: (parts: number) =>
+      `${parts.toLocaleString('en-US')} ${parts === 1 ? 'model' : 'models'} in all your libraries`,
+    showParts: 'Show the models',
+    gone: 'This creator is not one of yours, or no longer exists. It may have been merged into another.',
+    rename: 'Rename',
+    renameLabel: 'Name',
+    save: 'Save',
+    cancel: 'Cancel',
+    taken: 'Another of your creators already goes by that name. Merge this one into it instead.',
+    renameRefused: 'The name was not saved. A creator needs a name of up to 120 characters.',
+    renameFailed: 'The name was not saved. Check that the server is running, then try again.',
+    merge: 'Merge into…',
+    mergeTitle: (name: string) => `Merge ${name} into another creator`,
+    mergeLead: (name: string) =>
+      `Every model by ${name} moves to the creator you choose, and ${name} becomes another way of writing its name. There is no undo.`,
+    mergeInto: 'Creator to merge into',
+    mergeConfirm: 'Merge',
+    mergeNone: 'You have no other creator to merge this one into.',
+    mergeGone: 'The creators were not merged: one of them is gone. Open Creators again and choose from there.',
+    mergeFailed: 'The creators were not merged. Check that the server is running, then try again.',
+  },
   tagIndex: {
     /** The tab, for `/tags`. Subject first, product last, as every other title is. */
     title: 'Tags — Lapidary',

@@ -920,6 +920,7 @@ test('a first visit draws the default in one resolve, and keeps nothing until so
     'random',
     'categories',
     'facet',
+    'facet',
     'storage',
     'queue',
   ])
@@ -929,12 +930,38 @@ test('a first visit draws the default in one resolve, and keeps nothing until so
     strings.dashboard.randomLabel,
     strings.dashboard.categoriesLabel,
     strings.dashboard.facetTagLabel,
+    strings.dashboard.facetCreatorLabel,
     strings.dashboard.storageLabel,
     strings.dashboard.queueLabel,
   ]) {
     screen.getByRole('heading', { name: label })
   }
   expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+})
+
+/** C2: the creator tile names each creator, and the models nobody is recorded as having made. */
+test('the creator tile names its creators', async () => {
+  kept = null
+  const shown = defaultLayout(LIBRARY, strings.dashboard.defaultGroup).widgets
+  const tile = shown.find((entry) => entry.widget.kind === 'facet' && entry.widget.facet === 'creator')
+  expect(tile).toBeDefined()
+  stub(shown, {
+    [tile?.key ?? '']: {
+      status: 'ok',
+      value: {
+        kind: 'facet',
+        value: [
+          { value: '01a2bde5-4d9b-7231-8d3a-b6ecd36f9102', count: 41, label: 'Fotis Mint' },
+          { value: 'none', count: 12 },
+        ],
+      },
+    },
+  })
+  renderPage()
+  const panel = (await screen.findByRole('heading', { name: strings.dashboard.facetCreatorLabel })).closest('article')
+  expect(panel).not.toBeNull()
+  await within(panel as HTMLElement).findByText('Fotis Mint')
+  within(panel as HTMLElement).getByText(strings.facets.noCreator)
 })
 
 test('the default is kept on the account the first time somebody changes it', async () => {
@@ -946,7 +973,7 @@ test('the default is kept on the account the first time somebody changes it', as
   const menu = await openMenu(strings.dashboard.widgetMenu(strings.dashboard.queueLabel))
   fireEvent.click(within(menu).getByRole('button', { name: strings.dashboard.removeWidget }))
   await waitFor(() => expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(1))
-  expect(stored().widgets.map((entry) => entry.widget.kind)).toEqual(['recent', 'random', 'categories', 'facet', 'storage'])
+  expect(stored().widgets.map((entry) => entry.widget.kind)).toEqual(['recent', 'random', 'categories', 'facet', 'facet', 'storage'])
 })
 
 /** H5: two people shared this browser's one key, so the move keeps only widgets about a library of the person's own. */

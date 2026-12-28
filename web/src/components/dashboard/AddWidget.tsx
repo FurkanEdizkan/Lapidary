@@ -42,7 +42,7 @@ type Draft = {
   limit: number
 }
 
-const FACETS: readonly FacetKind[] = ['format', 'material', 'tag']
+const FACETS: readonly FacetKind[] = ['format', 'material', 'tag', 'creator']
 
 /**
  * Which of the four controls a kind asks for, as four booleans.
@@ -61,7 +61,13 @@ function asks(fields: readonly Field[]) {
 }
 
 function facetLabel(facet: FacetKind): string {
-  return facet === 'format' ? strings.facets.format : facet === 'material' ? strings.facets.material : strings.facets.tag
+  return facet === 'format'
+    ? strings.facets.format
+    : facet === 'material'
+      ? strings.facets.material
+      : facet === 'tag'
+        ? strings.facets.tag
+        : strings.facets.creator
 }
 
 /**

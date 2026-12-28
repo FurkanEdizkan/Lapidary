@@ -146,6 +146,13 @@ test('a widget is built from loose fields, or refused', () => {
     facet: 'material',
     limit: 3,
   })
+  // C2's fourth facet, so a kept creator tile comes back.
+  expect(widgetFrom({ kind: 'facet', library: LIBRARY, facet: 'creator', limit: 8 })).toEqual({
+    kind: 'facet',
+    library: LIBRARY,
+    facet: 'creator',
+    limit: 8,
+  })
   // Each of these would be a 422 for the whole page if it reached the route.
   expect(widgetFrom({ kind: 'storage' })).toBeNull()
   expect(widgetFrom({ kind: 'savedFilter', library: LIBRARY, limit: 4 })).toBeNull()

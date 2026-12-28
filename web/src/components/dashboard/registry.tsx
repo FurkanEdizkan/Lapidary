@@ -183,11 +183,12 @@ export function widgetTitle(stored: StoredWidget, result: WidgetResult | undefin
   return heading(stored, result)
 }
 
-/** The three facets, named. A board can hold all three, and "Value counts" three times is not a name. */
+/** The four facets, named. A board can hold all four, and "Value counts" four times is not a name. */
 const FACET_LABELS: Record<FacetKind, string> = {
   format: strings.dashboard.facetFormatLabel,
   material: strings.dashboard.facetMaterialLabel,
   tag: strings.dashboard.facetTagLabel,
+  creator: strings.dashboard.facetCreatorLabel,
 }
 
 function heading(stored: StoredWidget, result: WidgetResult | undefined): string {
