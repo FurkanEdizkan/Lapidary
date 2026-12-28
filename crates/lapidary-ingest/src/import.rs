@@ -175,7 +175,10 @@ impl WorkerHandler {
             // there, oldest first, so the one before is marked no longer on disk as the next
             // replaces it: the bundle's older revisions arrive as rows, the newest as a file.
             let placed = InboxWriter::open(&self.inbox_dir)
-                .put(&format!("{imports}/bundles/{}", part.source_path), &bytes)
+                .put_or_reuse(
+                    &format!("{imports}/bundles/{}", part.source_path),
+                    &mut &bytes[..],
+                )
                 .map_err(|e| {
                     transient(format!(
                         "Could not write {} into the inbox: {e}",

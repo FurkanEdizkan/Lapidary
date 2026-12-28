@@ -16,6 +16,8 @@ zstd.workspace = true
 # here, whether a person uploaded it or a 3MF carried it.
 image.workspace = true
 tracing.workspace = true
+# `place_new`: `renameat2(RENAME_NOREPLACE)`, where a hard link is not to be had (H2).
+rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -219,7 +219,7 @@ impl WorkerHandler {
             // Into Lapidary's own part of the inbox, once (M4), then indexed from there like any
             // other file. A re-import of unchanged bytes leaves the file as it was.
             let placed = InboxWriter::open(&self.inbox_dir)
-                .put(&format!("{imports}/{source_path}"), &bytes)
+                .put_or_reuse(&format!("{imports}/{source_path}"), &mut &bytes[..])
                 .map_err(|e| HandlerError::Transient {
                     message: format!("Could not write {source_path} into the inbox: {e}"),
                 })?;

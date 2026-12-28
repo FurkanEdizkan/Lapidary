@@ -1318,6 +1318,7 @@ dependencies = [
  "blake3",
  "image",
  "lapidary-core",
+ "rustix",
  "tempfile",
  "thiserror",
  "tracing",

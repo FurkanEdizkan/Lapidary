@@ -14,8 +14,9 @@
 //! - **the inbox** — where an upload, a link import or a seeded example is written once by
 //!   [`InboxWriter`], and then read like any other file. Since A2 it is the models folder itself
 //!   unless `LAPIDARY_INBOX_DIR` says otherwise, and what it writes goes under Lapidary's own
-//!   folders there (`uploads/<owner>/`, `imports/<owner>/`, `examples/`): an upload or a file
-//!   unpacked from one never over a file already there, a re-import only over its own earlier copy.
+//!   folders there (`uploads/<owner>/`, `imports/<owner>/`, `examples/`), and never over a file
+//!   already there: a re-import of changed bytes lands beside the earlier copy, which keeps the
+//!   earlier revision's download (H2).
 //! - **the store** — Lapidary's own blob root. Pictures, exports and imported bundles go here
 //!   through [`DerivativeStore`]. Source files indexed before M4 are here too, and stay where
 //!   they are: a path under the store, or `blobs/ab/cd/<hash>` zstd-compressed at the level
@@ -56,6 +57,11 @@ pub enum StorageError {
 
     #[error("{detail}")]
     PathRefused { detail: String },
+
+    #[error(
+        "This folder's filesystem can't place a file without risking another; Lapidary wrote nothing. Use a local disk for the models folder. ({path})"
+    )]
+    CannotPlaceSafely { path: String },
 }
 
 #[derive(Debug)]
@@ -245,29 +251,84 @@ fn hash_of(bytes: &[u8]) -> BlobHash {
     BlobHash::from_bytes(*blake3::hash(bytes).as_bytes())
 }
 
-/// Put a staged temp file at `path`: a rename that replaces when `replace`, else a hard link
-/// that fails with `AlreadyExists` when the name is taken. The temp file is gone afterwards
+/// Put a staged temp file at a **content-addressed** `path` in the store, replacing what is there:
+/// a name derived from the bytes' hash can only ever hold those bytes, so this is the one place a
+/// rename may replace. Everything else goes through [`place_new`]. The temp file is gone afterwards
 /// either way.
-fn place(tmp: &Path, path: &Path, replace: bool) -> Result<(), std::io::Error> {
-    let placed = if replace {
-        std::fs::rename(tmp, path)
-    } else {
-        // ponytail: a filesystem without hard links (FAT, exFAT, some network mounts) gets a
-        // check then a rename, which narrows the race rather than closing it;
-        // `renameat2(RENAME_NOREPLACE)` closes it.
-        std::fs::hard_link(tmp, path).or_else(|error| {
-            if error.kind() == std::io::ErrorKind::AlreadyExists || path.exists() {
-                Err(std::io::ErrorKind::AlreadyExists.into())
-            } else {
-                std::fs::rename(tmp, path)
-            }
-        })
-    };
+fn place_hashed(tmp: &Path, path: &Path) -> Result<(), std::io::Error> {
+    let placed = std::fs::rename(tmp, path);
     let _ = std::fs::remove_file(tmp);
     if placed.is_ok() {
         sync_dir(path);
     }
     placed
+}
+
+/// What [`place_new`] did with a name.
+#[derive(Debug, PartialEq, Eq)]
+enum Put {
+    /// `from` is at the name now, and no longer at its old one.
+    Placed,
+    /// Something is already at the name, and both are as they were.
+    Taken,
+}
+
+/// Move `from` to `to` **only if nothing is at `to`** (H2): a hard link and then `from`'s name goes,
+/// else `renameat2(RENAME_NOREPLACE)`. The kernel refuses a taken name in the same call that would
+/// fill it, so there is no check-then-act anywhere. A filesystem that can do neither is refused with
+/// [`StorageError::CannotPlaceSafely`] and nothing moves.
+fn place_new(from: &Path, to: &Path) -> Result<Put, StorageError> {
+    place_new_with(from, to, |a, b| std::fs::hard_link(a, b), rename_noreplace)
+}
+
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(std::io::Error::from)
+}
+
+/// [`place_new`], with its two system calls passed in so a test can be a filesystem that has neither.
+fn place_new_with(
+    from: &Path,
+    to: &Path,
+    link: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+    rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<Put, StorageError> {
+    use rustix::io::Errno;
+    let errno = |e: &std::io::Error| Errno::from_io_error(e);
+    match link(from, to) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(from);
+            sync_dir(to);
+            return Ok(Put::Placed);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(Put::Taken),
+        // No hard links here (FAT and exFAT answer EPERM), or not between these two: try the rename.
+        Err(e)
+            if matches!(
+                errno(&e),
+                Some(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::XDEV | Errno::MLINK)
+            ) => {}
+        Err(e) => return Err(io(to)(e)),
+    }
+    match rename(from, to) {
+        Ok(()) => {
+            sync_dir(to);
+            Ok(Put::Placed)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Put::Taken),
+        // The filesystem does not know `RENAME_NOREPLACE`: a plain rename would replace, so nothing moves.
+        Err(e)
+            if matches!(
+                errno(&e),
+                Some(Errno::INVAL | Errno::OPNOTSUPP | Errno::NOSYS)
+            ) =>
+        {
+            Err(StorageError::CannotPlaceSafely {
+                path: to.display().to_string(),
+            })
+        }
+        Err(e) => Err(io(to)(e)),
+    }
 }
 
 /// Lapidary's own content-addressed store: derivatives (exports), pictures over the inline
@@ -301,7 +362,7 @@ impl DerivativeStore {
             std::io::Write::write_all(file, bytes)?;
             Ok(hash)
         })?;
-        place(&tmp, &path, true).map_err(io(&path))?;
+        place_hashed(&tmp, &path).map_err(io(&path))?;
         Ok(StoredBlob {
             hash,
             size_bytes: bytes.len() as u64,
@@ -323,7 +384,7 @@ impl DerivativeStore {
                 actual: actual.to_hex(),
             });
         }
-        place(&tmp, &path, true).map_err(io(&path))?;
+        place_hashed(&tmp, &path).map_err(io(&path))?;
         Ok(StoredBlob {
             hash: *expect,
             size_bytes: len,
@@ -478,8 +539,8 @@ impl Roots {
 ///
 /// An upload, a link import and a seeded example are written here once and then indexed like any
 /// other file. Since A2 the inbox defaults to the models folder itself, so what this writes lands
-/// beside the owner's files, under Lapidary's own folders there. An upload never goes over a file
-/// already in place; [`InboxWriter::put`] replaces only its own earlier copy in those folders.
+/// beside the owner's files, under Lapidary's own folders there, and never over a file already in
+/// place (H2).
 pub struct InboxWriter {
     root: PathBuf,
 }
@@ -531,28 +592,19 @@ impl InboxWriter {
                 alternative(rel, n)
             };
             let path = resolve(&self.root, &candidate)?;
-            if std::fs::hard_link(&tmp, &path).is_ok() {
-                let _ = std::fs::remove_file(&tmp);
-                sync_dir(&path);
-                return Ok(Placed {
-                    path: candidate,
-                    stat: stat(&path)?,
-                });
+            match place_new(&tmp, &path) {
+                Ok(Put::Placed) => {
+                    return Ok(Placed {
+                        path: candidate,
+                        stat: stat(&path)?,
+                    });
+                }
+                Ok(Put::Taken) => continue,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e);
+                }
             }
-            if path.exists() {
-                continue;
-            }
-            // No hard links on this filesystem: `place`'s fallback, with its ceiling.
-            return match place(&tmp, &path, false) {
-                Ok(()) => Ok(Placed {
-                    path: candidate,
-                    stat: stat(&path)?,
-                }),
-                Err(source) => Err(StorageError::Io {
-                    path: path.display().to_string(),
-                    source,
-                }),
-            };
         }
         let _ = std::fs::remove_file(&tmp);
         Err(StorageError::PathRefused {
@@ -563,8 +615,8 @@ impl InboxWriter {
         })
     }
 
-    /// A file unpacked from an uploaded archive (A10): `from` at `rel`, or at the first free
-    /// `name (2).ext` beside it. **Never over a different file**, and the same bytes already at one of
+    /// A file unpacked from an uploaded archive (A10), a link import, a bundle's revision or a seeded
+    /// example: `from` at `rel`, or at the first free `name (2).ext` beside it. **Never over a different file**, and the same bytes already at one of
     /// those names are that file, so a retried unpack reuses what the first one wrote. An error from
     /// `from` — the caller's size limit, a corrupt entry — places nothing.
     pub fn put_or_reuse(
@@ -588,29 +640,36 @@ impl InboxWriter {
                 alternative(rel, n)
             };
             let path = resolve(&self.root, &candidate)?;
-            if path.exists() {
-                let same = std::fs::File::open(&path).and_then(|file| {
-                    let mut there = HashingReader {
-                        inner: std::io::BufReader::new(file),
-                        hasher: blake3::Hasher::new(),
-                    };
-                    std::io::copy(&mut there, &mut std::io::sink())?;
-                    Ok(BlobHash::from_bytes(*there.hasher.finalize().as_bytes()) == hash)
-                });
-                if same.unwrap_or(false) {
-                    let _ = std::fs::remove_file(&tmp);
+            match place_new(&tmp, &path) {
+                Ok(Put::Placed) => {
                     return Ok(Placed {
                         path: candidate,
                         stat: stat(&path)?,
                     });
                 }
-                continue;
+                Ok(Put::Taken) => {
+                    // The same bytes already at this name are this file, as they were, mtime and all.
+                    let same = std::fs::File::open(&path).and_then(|file| {
+                        let mut there = HashingReader {
+                            inner: std::io::BufReader::new(file),
+                            hasher: blake3::Hasher::new(),
+                        };
+                        std::io::copy(&mut there, &mut std::io::sink())?;
+                        Ok(BlobHash::from_bytes(*there.hasher.finalize().as_bytes()) == hash)
+                    });
+                    if same.unwrap_or(false) {
+                        let _ = std::fs::remove_file(&tmp);
+                        return Ok(Placed {
+                            path: candidate,
+                            stat: stat(&path)?,
+                        });
+                    }
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e);
+                }
             }
-            place(&tmp, &path, false).map_err(io(&path))?;
-            return Ok(Placed {
-                path: candidate,
-                stat: stat(&path)?,
-            });
         }
         let _ = std::fs::remove_file(&tmp);
         Err(StorageError::PathRefused {
@@ -618,28 +677,6 @@ impl InboxWriter {
                 "The inbox already holds {rel} and {MAX_ALTERNATIVES} other files named after it, \
                  so this file was not unpacked."
             ),
-        })
-    }
-
-    /// `bytes` at `rel` in Lapidary's own part of the inbox — a link import, an imported bundle's
-    /// part or a seeded example — replacing what is there. The same bytes already there are left
-    /// alone, so a re-import of an unchanged model keeps its file, and its recorded modification
-    /// time, as they were.
-    pub fn put(&self, rel: &str, bytes: &[u8]) -> Result<Placed, StorageError> {
-        let path = resolve(&self.root, rel)?;
-        let unchanged = std::fs::read(&path)
-            .map(|there| hash_of(&there) == hash_of(bytes))
-            .unwrap_or(false);
-        if !unchanged {
-            let (tmp, _, _) = stage(&path, |file| {
-                std::io::Write::write_all(file, bytes)?;
-                Ok(hash_of(bytes))
-            })?;
-            place(&tmp, &path, true).map_err(io(&path))?;
-        }
-        Ok(Placed {
-            path: rel.to_owned(),
-            stat: stat(&path)?,
         })
     }
 }
@@ -661,9 +698,8 @@ pub const REMOVED_DIR: &str = "_removed";
 /// upload's `name (2).stl` treatment. A file that is not there any more is `Ok(None)`: there is
 /// nothing to keep out of the way.
 ///
-/// `ponytail:` the free name is checked, then renamed onto, so two removals racing for one name in
-/// the same instant could have the second replace the first; `renameat2(RENAME_NOREPLACE)` closes
-/// that if it is ever seen.
+/// Each name is tried by [`place_new`], which the kernel refuses when it is taken, so two removals
+/// racing for one name in the same instant both keep their file.
 pub fn move_to_removed(
     root: &Path,
     rel: &str,
@@ -674,24 +710,24 @@ pub fn move_to_removed(
         return Ok(None);
     }
     let base = format!("{REMOVED_DIR}/{owner}/{rel}");
-    let mut target = base.clone();
-    let mut n = 2;
-    while resolve(root, &target)?.exists() {
-        if n > 999 {
-            return Err(StorageError::Io {
-                path: base,
-                source: std::io::Error::other("a thousand removed files already have this name"),
-            });
+    for n in 1..=MAX_ALTERNATIVES {
+        let target = if n == 1 {
+            base.clone()
+        } else {
+            alternative(&base, n)
+        };
+        let to = resolve(root, &target)?;
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(io(parent))?;
         }
-        target = alternative(&base, n);
-        n += 1;
+        if place_new(&from, &to)? == Put::Placed {
+            return Ok(Some(target));
+        }
     }
-    let to = resolve(root, &target)?;
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(io(parent))?;
-    }
-    std::fs::rename(&from, &to).map_err(io(&from))?;
-    Ok(Some(target))
+    Err(StorageError::Io {
+        path: base,
+        source: std::io::Error::other("a thousand removed files already have this name"),
+    })
 }
 
 /// `uploads/brackets/bracket.stl` as `uploads/brackets/bracket (n).stl`.
@@ -955,22 +991,91 @@ mod tests {
     }
 
     #[test]
-    fn an_import_replaces_only_bytes_that_changed() {
+    fn a_reimport_of_changed_bytes_lands_beside_the_first_and_keeps_it() {
         let inbox = tempfile::tempdir().expect("temp dir");
         let writer = InboxWriter::open(inbox.path());
         let rel = "imports/printables/someone/throttle-stop/stop.stl";
-        let first = writer.put(rel, b"solid stop\n").expect("writes");
-        let same = writer.put(rel, b"solid stop\n").expect("writes");
+        let first = writer
+            .put_or_reuse(rel, &mut &b"solid stop\n"[..])
+            .expect("writes");
+        let same = writer
+            .put_or_reuse(rel, &mut &b"solid stop\n"[..])
+            .expect("writes");
         assert_eq!(
             first, same,
             "the same bytes are left as they were, mtime and all"
         );
-        let changed = writer.put(rel, b"solid stop v2\n").expect("writes");
-        assert_eq!(changed.stat.size, 14);
+        let changed = writer
+            .put_or_reuse(rel, &mut &b"solid stop v2\n"[..])
+            .expect("writes");
+        assert_eq!(
+            changed.path,
+            "imports/printables/someone/throttle-stop/stop (2).stl"
+        );
         assert_eq!(
             std::fs::read(inbox.path().join(rel)).expect("read"),
-            b"solid stop v2\n"
+            b"solid stop\n",
+            "the first revision's file is still there to download"
         );
+    }
+
+    #[test]
+    fn placing_never_writes_over_a_file() {
+        let dir = tree(&[
+            ("prints/benchy.stl", b"solid benchy"),
+            ("staged", b"solid other"),
+        ]);
+        let (staged, taken, free) = (
+            dir.path().join("staged"),
+            dir.path().join("prints/benchy.stl"),
+            dir.path().join("prints/benchy (2).stl"),
+        );
+        assert_eq!(place_new(&staged, &taken).expect("asks"), Put::Taken);
+        assert_eq!(std::fs::read(&taken).expect("kept"), b"solid benchy");
+        assert_eq!(std::fs::read(&staged).expect("kept"), b"solid other");
+        assert_eq!(place_new(&staged, &free).expect("places"), Put::Placed);
+        assert_eq!(std::fs::read(&free).expect("placed"), b"solid other");
+        assert!(
+            !staged.exists(),
+            "the staged name goes once the file is placed"
+        );
+    }
+
+    /// FAT and exFAT have no hard links: the rename that refuses a taken name places it instead.
+    #[test]
+    fn without_hard_links_the_rename_still_refuses_a_taken_name() {
+        let dir = tree(&[
+            ("prints/benchy.stl", b"solid benchy"),
+            ("staged", b"solid other"),
+        ]);
+        let no_links = |_: &Path, _: &Path| Err(std::io::Error::from(rustix::io::Errno::PERM));
+        let staged = dir.path().join("staged");
+        let taken = dir.path().join("prints/benchy.stl");
+        assert_eq!(
+            place_new_with(&staged, &taken, no_links, rename_noreplace).expect("asks"),
+            Put::Taken
+        );
+        assert_eq!(std::fs::read(&taken).expect("kept"), b"solid benchy");
+        let free = dir.path().join("prints/benchy (2).stl");
+        assert_eq!(
+            place_new_with(&staged, &free, no_links, rename_noreplace).expect("places"),
+            Put::Placed
+        );
+        assert_eq!(std::fs::read(&free).expect("placed"), b"solid other");
+    }
+
+    /// Neither a hard link nor a rename that refuses a taken name: Lapidary writes nothing and says why.
+    #[test]
+    fn a_filesystem_that_can_do_neither_is_refused_and_nothing_moves() {
+        let dir = tree(&[("staged", b"solid other")]);
+        let no_links = |_: &Path, _: &Path| Err(std::io::Error::from(rustix::io::Errno::PERM));
+        let no_noreplace = |_: &Path, _: &Path| Err(std::io::Error::from(rustix::io::Errno::INVAL));
+        let staged = dir.path().join("staged");
+        let to = dir.path().join("benchy.stl");
+        let refused = place_new_with(&staged, &to, no_links, no_noreplace).expect_err("refused");
+        assert!(matches!(refused, StorageError::CannotPlaceSafely { .. }));
+        assert!(refused.to_string().contains("Lapidary wrote nothing"));
+        assert!(staged.exists() && !to.exists());
     }
 
     #[test]
