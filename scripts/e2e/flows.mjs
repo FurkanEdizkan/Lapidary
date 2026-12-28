@@ -167,6 +167,10 @@ const T = {
   usernameLabel: 'Username',
   passwordLabel: 'Password',
   signOut: 'Sign out',
+  // A member's first visit (H1): `strings.emptyLibrary.title`, the start of `strings.tagIndex.none`, `strings.dashboard.empty`.
+  emptyLibrary: 'Nothing here yet',
+  noTags: 'No model in this library is tagged yet.',
+  emptyDashboard: 'Nothing on this dashboard yet',
   loadMore: 'Load more',
   select: 'Select',
   order: 'Order',
@@ -1358,6 +1362,59 @@ const FLOWS = [
         await signIn()
         return `form by role before and after Sign out; /api/session ${status} signed out; signed in again`
       } finally {
+        if (process.env.LAPIDARY_E2E_COOKIE) {
+          await page.send('Network.setCookie', { name: 'lapidary_session', value: process.env.LAPIDARY_E2E_COOKIE, url: args.web })
+        }
+      }
+    },
+  },
+  {
+    name: 'member',
+    async run(page, ctx) {
+      // H1: a member who signed in was sent to the admin's library, which the server rightly calls unknown to them.
+      // The admin makes her; a 409 is an earlier run having made her, and she is reused.
+      const ayse = { username: 'ayse', displayName: 'Ayşe Kaya', password: 'drawer LP-2145, second shelf' }
+      const made = await fetch(args.api + '/api/people', {
+        method: 'POST',
+        headers: { ...SIGNED_IN, 'content-type': 'application/json' },
+        body: JSON.stringify(ayse),
+      })
+      expect(made.status === 201 || made.status === 409, `making ayse answered ${made.status}`)
+      try {
+        await page.send('Network.deleteCookies', { name: 'lapidary_session', url: args.web })
+        await page.go('/login', `location.pathname === '/login'`)
+        const signed = await page.evaluate(
+          `fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(
+            JSON.stringify({ username: ayse.username, password: ayse.password }),
+          )} }).then((r) => r.json())`,
+        )
+        const home = signed.homeLibrary
+        expect(typeof home === 'string' && home !== ctx.default.id, `her session names ${JSON.stringify(home)}, not a library of her own`)
+        await page.send('Network.enable')
+        const answers = page.collect('Network.responseReceived')
+        for (const [path, words] of [
+          ['/', T.emptyLibrary],
+          ['/tags', T.noTags],
+          ['/dashboard', T.emptyDashboard],
+        ]) {
+          await page.go(path, `document.querySelector('main') !== null`)
+          const body = await page.settle(
+            () => page.evaluate('document.body.textContent'),
+            (t) => t.includes(words),
+            { timeout: 20_000 },
+          )
+          expect(body.includes(words), `as ayse, ${path} never read "${words}"`)
+        }
+        const api = answers
+          .map((e) => ({ path: new URL(e.response.url).pathname, status: e.response.status }))
+          .filter((a) => a.path.startsWith('/api/'))
+        const missing = api.filter((a) => a.status === 404).map((a) => a.path)
+        expect(missing.length === 0, `as ayse, ${missing.length} request(s) answered 404: ${JSON.stringify(missing.slice(0, 3))}`)
+        const hers = api.filter((a) => a.path.includes(home)).length
+        expect(hers > 0, `no request named her library ${home}`)
+        return `ayse (${made.status === 201 ? 'made' : 'reused'}) lands in her own library on /, /tags and /dashboard; ${api.length} api answers, ${hers} naming hers, none 404`
+      } finally {
+        await page.send('Network.deleteCookies', { name: 'lapidary_session', url: args.web })
         if (process.env.LAPIDARY_E2E_COOKIE) {
           await page.send('Network.setCookie', { name: 'lapidary_session', value: process.env.LAPIDARY_E2E_COOKIE, url: args.web })
         }
