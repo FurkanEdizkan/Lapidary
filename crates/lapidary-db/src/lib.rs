@@ -465,7 +465,12 @@ pub const BACKGROUND: Ceiling = Ceiling {
 };
 
 impl Ceiling {
-    /// These ceilings as PostgreSQL startup options on `options`.
+    /// These ceilings as PostgreSQL startup options on `options`, with `plan_cache_mode = force_custom_plan` (C1).
+    ///
+    /// That one is not a ceiling, but every role's pool is built here. PostgreSQL plans a prepared statement for its
+    /// values five times and may then keep one plan for any value; the grid's reads filter with `$n IS NULL OR …`,
+    /// which such a plan gets badly wrong. On a 19,158-part library the facet read went from 45 ms to past the api's
+    /// 5 s ceiling once its connection had run it five times. Planning each run costs well under a millisecond here.
     ///
     /// Appended, so anything an operator put in `DATABASE_URL`'s own `options` is kept — and,
     /// since PostgreSQL takes the last `-c` for a setting, ours is the one that wins. That
@@ -486,6 +491,7 @@ impl Ceiling {
                 format!("{}ms", self.statement.as_millis()),
             ),
             ("lock_timeout", format!("{}ms", self.lock.as_millis())),
+            ("plan_cache_mode", "force_custom_plan".to_owned()),
         ])
     }
 }
