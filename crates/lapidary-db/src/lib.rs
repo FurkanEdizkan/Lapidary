@@ -2,6 +2,7 @@
 //! repository traits below.
 
 mod accounts;
+mod creators;
 mod custom_fields;
 mod dashboard;
 mod densities;
@@ -18,6 +19,7 @@ mod touches;
 mod wall;
 
 pub use accounts::{PgAccounts, PgSettings, UserRow};
+pub use creators::{PgCreators, creator_name};
 pub use custom_fields::{
     CustomFieldPatch, CustomFieldRow, MAX_FIELDS, MAX_INDEXED, PgCustomFields, ValueSet,
 };
@@ -233,6 +235,18 @@ pub enum DbError {
         "A file row's root column holds `{value}`, which is none of `library`, `inbox` or `store`. Lapidary will not guess which folder that file is in. Check what else has write access to this database."
     )]
     UnknownRoot { value: String },
+
+    /// [`PgCreators::resolve`] lost the same new name to other writers three times running (C1).
+    #[error(
+        "Could not record the creator `{name}`: other changes to the same name kept getting there first. Try again."
+    )]
+    CreatorRaced { name: String },
+
+    /// [`PgCreators::set_name`] for a part that does not exist, or has no owner to keep a creator for (C1).
+    #[error(
+        "There is no part with the id {part} to give a creator. Reload the page and try again."
+    )]
+    NoSuchPart { part: PartId },
 }
 
 impl DbError {
@@ -311,6 +325,8 @@ impl DbError {
             | DbError::RevisionConflict { .. }
             | DbError::UnknownOrigin { .. }
             | DbError::UnknownRoot { .. }
+            | DbError::CreatorRaced { .. }
+            | DbError::NoSuchPart { .. }
             // Never reaches a client: the reaper runs on a timer in the worker, with no
             // request behind it. It is here so the operator log gets the full text.
             | DbError::ReapRemove { .. } => self.to_string(),

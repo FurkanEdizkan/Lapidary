@@ -1,0 +1,366 @@
+//! C1: one creator per person per name, kept on parts with its name, filled by ingest only where none is set, and
+//! moved with an account's parts when the account is deleted.
+
+use lapidary_core::{LibraryId, PartId, UserId};
+use lapidary_db::{PgAccounts, PgCreators};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const SEEDED_LIBRARY: &str = "01931b6e-0000-7000-8000-000000000001";
+
+async fn person(pool: &PgPool, username: &str) -> UserId {
+    let id = UserId::new();
+    sqlx::query("INSERT INTO app_user (id, username, password_hash) VALUES ($1, $2, 'x')")
+        .bind(id.as_uuid())
+        .bind(username)
+        .execute(pool)
+        .await
+        .expect("an account");
+    id
+}
+
+/// A library of `owner`'s.
+async fn library_of(pool: &PgPool, owner: UserId, name: &str) -> LibraryId {
+    let id = LibraryId::new();
+    sqlx::query("INSERT INTO library (id, name, slug, owner_id) VALUES ($1, $2, $2, $3)")
+        .bind(id.as_uuid())
+        .bind(name)
+        .bind(owner.as_uuid())
+        .execute(pool)
+        .await
+        .expect("a library");
+    id
+}
+
+async fn part(pool: &PgPool, library: LibraryId, owner: Option<UserId>, path: &str) -> PartId {
+    let id = PartId::new();
+    sqlx::query(
+        "INSERT INTO part (id, library_id, name, source_path, owner_id) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id.as_uuid())
+    .bind(library.as_uuid())
+    .bind(path.rsplit('/').next().expect("a file name"))
+    .bind(path)
+    .bind(owner.map(|o| o.as_uuid()))
+    .execute(pool)
+    .await
+    .expect("a part");
+    id
+}
+
+async fn creator_of(pool: &PgPool, part: PartId) -> (Option<Uuid>, Option<String>) {
+    sqlx::query_as("SELECT creator_id, creator_name FROM part WHERE id = $1")
+        .bind(part.as_uuid())
+        .fetch_one(pool)
+        .await
+        .expect("the part")
+}
+
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .expect("a count")
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn one_creator_per_person_per_name_whatever_the_spelling(pool: PgPool) {
+    let creators = PgCreators(pool.clone());
+    let ayse = person(&pool, "ayse").await;
+    let theo = person(&pool, "theo").await;
+    let first = creators
+        .resolve(ayse, "  3Diocrity ")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert_eq!(
+        creators.resolve(ayse, "3DIOCRITY").await.expect("resolves"),
+        Some(first)
+    );
+    // Somebody else's 3Diocrity is theirs (A3).
+    let theirs = creators
+        .resolve(theo, "3diocrity")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert_ne!(theirs, first);
+    // A blank name is no creator, never an error.
+    assert_eq!(creators.resolve(ayse, "   ").await.expect("resolves"), None);
+    let kept: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.name, a.key FROM creator c JOIN creator_alias a ON a.creator_id = c.id \
+          WHERE c.owner_id = $1",
+    )
+    .bind(ayse.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .expect("rows");
+    assert_eq!(kept, [("3Diocrity".to_owned(), "3diocrity".to_owned())]);
+    // Past 120 characters the name is cut, not refused.
+    let long = "Fotis Mint ".repeat(20);
+    let cut = creators
+        .resolve(ayse, &long)
+        .await
+        .expect("resolves")
+        .expect("a name");
+    let name: String = sqlx::query_scalar("SELECT name FROM creator WHERE id = $1")
+        .bind(cut.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .expect("the creator");
+    assert!(
+        name.chars().count() <= 120 && name == name.trim(),
+        "{name:?}"
+    );
+}
+
+/// Import workers and a bulk action can name one new creator at the same moment. Forced here: another writer has made
+/// "Mz4250" and holds its alias uncommitted while `resolve` looks, finds nothing, makes its own and waits on the alias.
+/// When the other commits, `resolve` answers the other's creator and leaves nothing of its own behind.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_new_name_resolved_by_two_at_once_is_one_creator(pool: PgPool) {
+    let ayse = person(&pool, "ayse").await;
+    let mut other = pool.begin().await.expect("the other writer");
+    let theirs = Uuid::now_v7();
+    sqlx::query("INSERT INTO creator (id, owner_id, name) VALUES ($1, $2, 'Mz4250')")
+        .bind(theirs)
+        .bind(ayse.as_uuid())
+        .execute(&mut *other)
+        .await
+        .expect("their creator");
+    sqlx::query("INSERT INTO creator_alias (owner_id, key, creator_id) VALUES ($1, 'mz4250', $2)")
+        .bind(ayse.as_uuid())
+        .bind(theirs)
+        .execute(&mut *other)
+        .await
+        .expect("their alias");
+    let creators = PgCreators(pool.clone());
+    let racing = tokio::spawn(async move { creators.resolve(ayse, "mz4250 ").await });
+    // Until `resolve` is waiting on the alias the other holds.
+    let waiting = async {
+        loop {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO creator_alias%'",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("activity");
+            if blocked > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+        .await
+        .expect("resolve reached the alias the other holds");
+    other.commit().await.expect("the other commits");
+    let got = racing
+        .await
+        .expect("ran")
+        .expect("resolves")
+        .expect("a name");
+    assert_eq!(got.as_uuid(), theirs);
+    assert_eq!(count(&pool, "SELECT count(*) FROM creator").await, 1);
+    assert_eq!(count(&pool, "SELECT count(*) FROM creator_alias").await, 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn ingest_fills_a_creator_only_where_none_is_set(pool: PgPool) {
+    let creators = PgCreators(pool.clone());
+    let ayse = person(&pool, "ayse").await;
+    let library = library_of(&pool, ayse, "Tabletop").await;
+    let open = part(&pool, library, Some(ayse), "bases/base-32mm.stl").await;
+    let chosen = part(&pool, library, Some(ayse), "bases/base-40mm.stl").await;
+    let seeded = LibraryId::from_uuid(Uuid::parse_str(SEEDED_LIBRARY).expect("parses"));
+    let ownerless = part(&pool, seeded, None, "bases/base-50mm.stl").await;
+
+    assert!(
+        creators
+            .fill_at(library, "bases/base-32mm.stl", "Fotis Mint")
+            .await
+            .expect("fills")
+    );
+    let (id, name) = creator_of(&pool, open).await;
+    assert!(id.is_some());
+    assert_eq!(name.as_deref(), Some("Fotis Mint"));
+
+    // A person's choice stays, and filing again makes no creator nothing uses.
+    assert_eq!(
+        creators
+            .set_name(chosen, Some("Loot Studios"))
+            .await
+            .expect("sets"),
+        Some("Loot Studios".to_owned())
+    );
+    assert!(
+        !creators
+            .fill_at(library, "bases/base-40mm.stl", "Printed Obsession")
+            .await
+            .expect("asks")
+    );
+    assert_eq!(
+        creator_of(&pool, chosen).await.1.as_deref(),
+        Some("Loot Studios")
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM creator WHERE name = 'Printed Obsession'"
+        )
+        .await,
+        0
+    );
+    // No owner, a blank name, no such part: nothing written, nothing failed.
+    assert!(
+        !creators
+            .fill_at(seeded, "bases/base-50mm.stl", "Fotis Mint")
+            .await
+            .expect("asks")
+    );
+    assert_eq!(creator_of(&pool, ownerless).await, (None, None));
+    assert!(
+        !creators
+            .fill_at(library, "bases/base-32mm.stl", "  ")
+            .await
+            .expect("asks")
+    );
+    assert!(
+        !creators
+            .fill_at(library, "bases/no-such.stl", "Fotis Mint")
+            .await
+            .expect("asks")
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_part_takes_only_its_owners_creator_and_shows_its_kept_spelling(pool: PgPool) {
+    let creators = PgCreators(pool.clone());
+    let ayse = person(&pool, "ayse").await;
+    let theo = person(&pool, "theo").await;
+    let library = library_of(&pool, ayse, "Tabletop").await;
+    let bracket = part(
+        &pool,
+        library,
+        Some(ayse),
+        "brackets/bracket-lp-1042-03.stl",
+    )
+    .await;
+    let theirs = creators
+        .resolve(theo, "Mz4250")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert!(
+        !creators
+            .set_part(bracket, Some(theirs))
+            .await
+            .expect("asks"),
+        "somebody else's creator"
+    );
+    assert_eq!(creator_of(&pool, bracket).await, (None, None));
+
+    creators.resolve(ayse, "3Diocrity").await.expect("resolves");
+    assert_eq!(
+        creators
+            .set_name(bracket, Some("3diocrity"))
+            .await
+            .expect("sets"),
+        Some("3Diocrity".to_owned()),
+        "the creator's own spelling, not the one typed"
+    );
+    assert_eq!(
+        creators.set_name(bracket, None).await.expect("clears"),
+        None
+    );
+    assert_eq!(creator_of(&pool, bracket).await, (None, None));
+    assert!(matches!(
+        creators.set_name(PartId::new(), Some("Mz4250")).await,
+        Err(lapidary_db::DbError::NoSuchPart { .. })
+    ));
+}
+
+/// Stage 5: an account's creators go to its heir with its parts. One the heir already has, by its name or by any of its
+/// aliases, is merged into the heir's: its parts take the heir's creator and spelling, its other aliases join it.
+#[sqlx::test(migrations = "./migrations")]
+async fn deleting_an_account_moves_its_creators_and_merges_a_clash(pool: PgPool) {
+    let creators = PgCreators(pool.clone());
+    let admin = person(&pool, "furkan").await;
+    let ayse = person(&pool, "ayse").await;
+    let hers = library_of(&pool, ayse, "My models").await;
+    let base = part(&pool, hers, Some(ayse), "bases/base-32mm.stl").await;
+    let clip = part(&pool, hers, Some(ayse), "clips/cable-clip.stl").await;
+
+    // The heir knows the name as "Fotis Mint"; Ayşe as "fotis mint", with a second alias (C2 makes those).
+    let heirs = creators
+        .resolve(admin, "Fotis Mint")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    let clashing = creators
+        .resolve(ayse, "fotis mint")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    sqlx::query(
+        "INSERT INTO creator_alias (owner_id, key, creator_id) VALUES ($1, 'fotismint', $2)",
+    )
+    .bind(ayse.as_uuid())
+    .bind(clashing.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("a second alias");
+    assert!(creators.set_part(base, Some(clashing)).await.expect("sets"));
+    let only_hers = creators
+        .resolve(ayse, "Mz4250")
+        .await
+        .expect("resolves")
+        .expect("a name");
+    assert!(
+        creators
+            .set_part(clip, Some(only_hers))
+            .await
+            .expect("sets")
+    );
+
+    assert!(
+        PgAccounts(pool.clone())
+            .delete_into(ayse, admin)
+            .await
+            .expect("deletes")
+    );
+
+    let (id, name) = creator_of(&pool, base).await;
+    assert_eq!(id, Some(heirs.as_uuid()), "merged into the heir's");
+    assert_eq!(name.as_deref(), Some("Fotis Mint"));
+    let (id, name) = creator_of(&pool, clip).await;
+    assert_eq!(id, Some(only_hers.as_uuid()), "moved whole");
+    assert_eq!(name.as_deref(), Some("Mz4250"));
+    let owned: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT owner_id, name FROM creator ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .expect("creators");
+    assert_eq!(
+        owned,
+        [
+            (admin.as_uuid(), "Fotis Mint".to_owned()),
+            (admin.as_uuid(), "Mz4250".to_owned())
+        ]
+    );
+    // The merged creator's second alias now finds the heir's.
+    assert_eq!(
+        creators
+            .resolve(admin, "FotisMint")
+            .await
+            .expect("resolves"),
+        Some(heirs)
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM creator WHERE id NOT IN (SELECT creator_id FROM creator_alias)"
+        )
+        .await,
+        0
+    );
+}

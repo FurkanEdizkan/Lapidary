@@ -15,8 +15,8 @@ pub use derivative::DerivativeKind;
 pub use error::CoreError;
 pub use event::AppEvent;
 pub use ids::{
-    BatchId, BlobHash, FolderId, JobId, LibraryId, PartId, PartImageId, PartSourceId, RevisionId,
-    SavedFilterId, UserId,
+    BatchId, BlobHash, CreatorId, FolderId, JobId, LibraryId, PartId, PartImageId, PartSourceId,
+    RevisionId, SavedFilterId, UserId,
 };
 pub use job::{BatchStatus, JobFailure, JobPayload, JobState, Outcome, ScanAccepted};
 pub use measurement::{MeasurementProvenance, MeshMeasurements, Provenance, Topology};

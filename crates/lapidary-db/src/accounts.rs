@@ -327,6 +327,8 @@ impl PgAccounts {
         .bind(&username)
         .execute(&mut *tx)
         .await?;
+        // Their creators go with their parts (C1), merged where the heir already has the name.
+        crate::creators::move_creators(&mut tx, id, heir).await?;
         sqlx::query("UPDATE part SET owner_id = $2 WHERE owner_id = $1")
             .bind(id.as_uuid())
             .bind(heir.as_uuid())
