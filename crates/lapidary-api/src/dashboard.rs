@@ -2,9 +2,9 @@
 //! all of them, `POST /api/dashboard/resolve` (goal G4).
 //!
 //! [`Widget`] is the dashboard's config schema: the web keys its widget registry by this enum's `kind`, so a
-//! kind added here fails the web's type check until the web knows how to draw it. A layout is stored per browser
-//! (until Phase 8 brings users), and opening the dashboard costs one resolve. There is no per-widget endpoint and
-//! no polling: a widget is asked again when the event stream says its library changed.
+//! kind added here fails the web's type check until the web knows how to draw it. Each person's layout is kept on
+//! their account (H5, `GET`/`PUT /api/dashboard/layout`), and opening the dashboard costs one resolve. There is no
+//! per-widget endpoint and no polling: a widget is asked again when the event stream says its library changed.
 
 use crate::AppState;
 use crate::filters::FilterSearch;
@@ -17,9 +17,11 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use lapidary_core::{LibraryId, SavedFilterId};
-use lapidary_db::{DbError, PgDashboard, PgParts, PgPool, PgSavedFilters, Sort};
+use axum::routing::{get, post};
+use lapidary_core::{FolderId, LibraryId, SavedFilterId};
+use lapidary_db::{
+    DbError, PgAccounts, PgDashboard, PgFolders, PgParts, PgPool, PgSavedFilters, Sort,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -88,6 +90,10 @@ pub enum Widget {
     },
     /// A library's work in the queue.
     Queue { library: LibraryId },
+    /// A few of a library's parts, picked at random, at most 12 (H5). The page asks for it once a visit.
+    Random { library: LibraryId, limit: u8 },
+    /// A library's top-level categories, the fullest first, each counting what is in it and under it (H5).
+    Categories { library: LibraryId, limit: u8 },
 }
 
 /// Which facet a [`Widget::Facet`] counts.
@@ -167,6 +173,18 @@ pub enum WidgetValue {
     SavedFilter(FilteredParts),
     Facet(Vec<FacetValue>),
     Queue(QueueSummary),
+    Random(Vec<PartCard>),
+    Categories(Vec<CategoryCount>),
+}
+
+/// One top-level category and the parts in it and under it.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CategoryCount {
+    pub id: FolderId,
+    pub name: String,
+    pub parts: u32,
 }
 
 /// A saved filter's parts, with its name as it is now — renamed since the layout was saved, it shows the new
@@ -340,7 +358,9 @@ async fn value_of(
         | Widget::Recent { library, .. }
         | Widget::Queue { library }
         | Widget::SavedFilter { library, .. }
-        | Widget::Facet { library, .. } => Some(*library),
+        | Widget::Facet { library, .. }
+        | Widget::Random { library, .. }
+        | Widget::Categories { library, .. } => Some(*library),
         // The install's own figures: no one person's models.
         Widget::InstanceStorage => None,
     };
@@ -374,6 +394,124 @@ async fn value_of(
             limit,
         } => one_facet(&app.db, *library, *facet, *limit).await,
         Widget::Queue { library } => queue(&app.db, *library).await,
+        Widget::Random { library, limit } => random(&app.db, *library, *limit).await,
+        Widget::Categories { library, limit } => categories(&app.db, *library, *limit).await,
+    }
+}
+
+/// [`Widget::Random`] — a few of the library's parts, in no order.
+async fn random(db: &PgPool, library: LibraryId, limit: u8) -> Result<WidgetValue, WidgetRefusal> {
+    exists(db, library).await?;
+    let rows = PgParts(db.clone())
+        .random(library, u32::from(capped(limit, MOST_CARDS)))
+        .await
+        .map_err(|err| failed(&err, "dashboard random read failed"))?;
+    Ok(WidgetValue::Random(rows.into_iter().map(to_card).collect()))
+}
+
+/// [`Widget::Categories`] — the sidebar's own tree, whose counts already take in every subcategory, cut to its top
+/// level.
+async fn categories(
+    db: &PgPool,
+    library: LibraryId,
+    limit: u8,
+) -> Result<WidgetValue, WidgetRefusal> {
+    exists(db, library).await?;
+    let mut top: Vec<_> = PgFolders(db.clone())
+        .tree(library)
+        .await
+        .map_err(|err| failed(&err, "dashboard categories read failed"))?
+        .into_iter()
+        .filter(|row| row.parent_id.is_none())
+        .collect();
+    top.sort_by(|a, b| {
+        b.part_count
+            .cmp(&a.part_count)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    top.truncate(usize::from(capped(limit, MOST_FACET_VALUES)));
+    Ok(WidgetValue::Categories(
+        top.into_iter()
+            .map(|row| CategoryCount {
+                id: row.id,
+                name: row.name,
+                parts: u32::try_from(row.part_count).unwrap_or(u32::MAX),
+            })
+            .collect(),
+    ))
+}
+
+/// The most a kept layout may be (H5). Thirty-two widgets of a few hundred bytes each fit many times over; this is
+/// what stops one account from parking megabytes in its row.
+const MOST_LAYOUT_BYTES: usize = 64 * 1024;
+
+/// `GET /api/dashboard/layout`'s answer.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DashboardLayout {
+    /// As the page last sent it, or `null` until the person changes something: the page draws the default.
+    #[ts(type = "unknown")]
+    pub layout: Option<serde_json::Value>,
+}
+
+/// `GET /api/dashboard/layout` — the signed-in person's own layout.
+async fn layout(
+    State(app): State<AppState>,
+    axum::Extension(user): axum::Extension<crate::auth::CurrentUser>,
+) -> Response {
+    match PgAccounts(app.db.clone()).dashboard(user.id).await {
+        Ok(layout) => Json(DashboardLayout { layout }).into_response(),
+        Err(err) => {
+            crate::error::log_db_error(&err, "dashboard layout read failed");
+            refused_with(StatusCode::INTERNAL_SERVER_ERROR, &err.client_message())
+        }
+    }
+}
+
+/// `PUT /api/dashboard/layout` — keeps the body as the signed-in person's layout, as sent, once it is an object with
+/// `version: 1` and at most [`MOST_LAYOUT_BYTES`]. Its widgets are the web's to check (`sanitise`), on the way in
+/// from here as from anywhere: a layout is a picture of a board, and the resolve checks every library it names.
+async fn set_layout(
+    State(app): State<AppState>,
+    axum::Extension(user): axum::Extension<crate::auth::CurrentUser>,
+    body: axum::body::Bytes,
+) -> Response {
+    if body.len() > MOST_LAYOUT_BYTES {
+        return refused_with(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!(
+                "This dashboard layout is {} KiB, over the {} KiB one account may keep. Remove some widgets, \
+                 then it will save.",
+                body.len() / 1024,
+                MOST_LAYOUT_BYTES / 1024
+            ),
+        );
+    }
+    let layout: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(layout) => layout,
+        Err(err) => {
+            return refused(&format!(
+                "Could not read this dashboard layout: {err}. Send the layout as the page keeps it, a JSON object \
+                 with \"version\": 1."
+            ));
+        }
+    };
+    if !layout.is_object() || layout.get("version") != Some(&serde_json::json!(1)) {
+        return refused(
+            "A dashboard layout is a JSON object with \"version\": 1, and this is not one. Reload the page, which \
+             sends the layout as this version keeps it.",
+        );
+    }
+    match PgAccounts(app.db.clone())
+        .set_dashboard(user.id, &layout)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => {
+            crate::error::log_db_error(&err, "dashboard layout write failed");
+            refused_with(StatusCode::INTERNAL_SERVER_ERROR, &err.client_message())
+        }
     }
 }
 
@@ -615,15 +753,17 @@ fn bad_body(rejection: &JsonRejection) -> Response {
 
 /// A body that read cleanly and still cannot be carried out.
 fn refused(message: &str) -> Response {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Json(serde_json::json!({ "message": message })),
-    )
-        .into_response()
+    refused_with(StatusCode::UNPROCESSABLE_ENTITY, message)
 }
 
-/// This file's routes, merged for the api role. One route: there is deliberately no per-widget
-/// endpoint (`FEATURES.md` §8 calls per-widget polling a self-inflicted DoS).
+fn refused_with(status: StatusCode, message: &str) -> Response {
+    (status, Json(serde_json::json!({ "message": message }))).into_response()
+}
+
+/// This file's routes, merged for the api role: the resolve, and the person's layout. There is deliberately no
+/// per-widget endpoint (`FEATURES.md` §8 calls per-widget polling a self-inflicted DoS).
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/dashboard/resolve", post(resolve))
+    Router::new()
+        .route("/api/dashboard/resolve", post(resolve))
+        .route("/api/dashboard/layout", get(layout).put(set_layout))
 }

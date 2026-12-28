@@ -1016,3 +1016,148 @@ async fn ten_thousand_parts_resolve_twelve_widgets_inside_the_budget(pool: sqlx:
         "a dashboard settles in one round trip, and every key has 2 s of its own: p50 {p50:.1?}"
     );
 }
+
+fn random(library: &str, limit: u32) -> serde_json::Value {
+    serde_json::json!({ "kind": "random", "library": library, "limit": limit })
+}
+
+fn categories(library: &str, limit: u32) -> serde_json::Value {
+    serde_json::json!({ "kind": "categories", "library": library, "limit": limit })
+}
+
+/// H5: a few of the library's parts, never more than asked, and never anybody else's.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn random_draws_parts_of_its_library_up_to_its_limit(pool: sqlx::PgPool) {
+    corpus(&pool).await;
+    let json = resolved(
+        pool.clone(),
+        vec![
+            ask("two", random(SEEDED_LIBRARY, 2)),
+            ask("all", random(SEEDED_LIBRARY, 50)),
+            ask("gone", random(NO_SUCH_LIBRARY, 4)),
+        ],
+    )
+    .await;
+    let names = |key: &str| -> Vec<String> {
+        let tile = value(&json, key);
+        assert_eq!(tile["kind"], "random", "{tile}");
+        tile["value"]
+            .as_array()
+            .expect("cards")
+            .iter()
+            .map(|card| card["name"].as_str().expect("a name").to_owned())
+            .collect()
+    };
+    let known = [
+        "Bracket, LP-1042-03",
+        "Spacer, 20 mm",
+        "Housing, LP-2210-01",
+    ];
+    let two = names("two");
+    assert_eq!(two.len(), 2, "{two:?}");
+    assert!(
+        two.iter().all(|name| known.contains(&name.as_str())),
+        "{two:?}"
+    );
+    let mut all = names("all");
+    all.sort();
+    assert_eq!(
+        all,
+        [
+            "Bracket, LP-1042-03",
+            "Housing, LP-2210-01",
+            "Spacer, 20 mm"
+        ],
+        "50 is capped, not refused"
+    );
+    assert!(message(&json, "gone").contains("No library with that id"));
+}
+
+/// H5: the library's top-level categories, the fullest first, each counting what is in it and under it.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn categories_count_each_top_level_one_with_everything_under_it(pool: sqlx::PgPool) {
+    let parts = PgParts(pool.clone());
+    let folders = PgFolders(pool.clone());
+    let brackets = folders
+        .create(library(), None, "Brackets", "brackets")
+        .await
+        .expect("a category");
+    let angles = folders
+        .create(
+            library(),
+            Some(brackets),
+            "Angle brackets",
+            "angle-brackets",
+        )
+        .await
+        .expect("a subcategory");
+    let spacers = folders
+        .create(library(), None, "Spacers", "spacers")
+        .await
+        .expect("a category");
+    folders
+        .create(library(), None, "Enclosures", "enclosures")
+        .await
+        .expect("an empty category");
+    for (name, path, blob, folder) in [
+        (
+            "Bracket, LP-1042-03",
+            "bracket-lp-1042-03.stl",
+            0xb1,
+            brackets,
+        ),
+        (
+            "Angle bracket, LP-1043-01",
+            "angle-lp-1043-01.stl",
+            0xb2,
+            angles,
+        ),
+        (
+            "Angle bracket, LP-1043-02",
+            "angle-lp-1043-02.stl",
+            0xb3,
+            angles,
+        ),
+        ("Spacer, 20 mm", "spacer-20.stl", 0xb4, spacers),
+    ] {
+        let part = seed(&pool, name, path, "stl", blob).await;
+        parts
+            .move_to_folder(part, None, Some(folder))
+            .await
+            .expect("files the part");
+    }
+    let json = resolved(
+        pool.clone(),
+        vec![
+            ask("top", categories(SEEDED_LIBRARY, 12)),
+            ask("one", categories(SEEDED_LIBRARY, 1)),
+        ],
+    )
+    .await;
+    let rows = |key: &str| -> Vec<(String, u64)> {
+        let tile = value(&json, key);
+        assert_eq!(tile["kind"], "categories", "{tile}");
+        tile["value"]
+            .as_array()
+            .expect("categories")
+            .iter()
+            .map(|row| {
+                assert!(row["id"].as_str().is_some(), "{row}");
+                (
+                    row["name"].as_str().expect("a name").to_owned(),
+                    row["parts"].as_u64().expect("a count"),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        rows("top"),
+        [
+            ("Brackets".to_owned(), 3),
+            ("Spacers".to_owned(), 1),
+            ("Enclosures".to_owned(), 0)
+        ],
+        "a subcategory counts toward its parent and is not listed itself"
+    );
+    assert_eq!(rows("one"), [("Brackets".to_owned(), 3)]);
+}

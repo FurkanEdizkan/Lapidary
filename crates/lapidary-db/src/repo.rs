@@ -2018,6 +2018,25 @@ impl PgParts {
         rows.into_iter().map(to_part_row).collect()
     }
 
+    /// Up to `limit` of a library's parts, picked at random (H5): the dashboard's random tile. The ids are drawn first,
+    /// so the card's laterals run for the parts shown and not for the whole library.
+    ///
+    /// ponytail: `ORDER BY random()` reads every id in the library; sample with TABLESAMPLE if one outgrows it.
+    pub async fn random(&self, library: LibraryId, limit: u32) -> Result<Vec<PartRow>, DbError> {
+        let rows: Vec<GridRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            grid_columns!(),
+            " FROM part p ",
+            grid_laterals!(),
+            " WHERE p.id IN (SELECT id FROM part WHERE library_id = $1 ORDER BY random() LIMIT $2)",
+        ))
+        .bind(library.as_uuid())
+        .bind(i64::from(limit))
+        .fetch_all(&self.0)
+        .await?;
+        rows.into_iter().map(to_part_row).collect()
+    }
+
     /// Who a part is shared with (A4): everybody, and the chosen people, by name.
     pub async fn shares(&self, part: PartId) -> Result<(bool, Vec<crate::UserRow>), DbError> {
         let everyone: bool =

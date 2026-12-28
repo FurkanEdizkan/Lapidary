@@ -194,14 +194,17 @@ async fn another_persons_library_part_file_and_pictures_are_not_there(pool: sqlx
         &pool,
         "POST",
         "/api/dashboard/resolve",
-        Some(json!({ "widgets": [{ "key": "theirs", "widget": { "kind": "recent", "library": LENAS, "limit": 6 } }] })),
+        Some(json!({ "widgets": [
+            { "key": "theirs", "widget": { "kind": "recent", "library": LENAS, "limit": 6 } },
+            { "key": "random", "widget": { "kind": "random", "library": LENAS, "limit": 6 } },
+            { "key": "categories", "widget": { "kind": "categories", "library": LENAS, "limit": 6 } },
+        ] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{resolved}");
-    assert_eq!(
-        resolved["results"][0]["result"]["status"], "failed",
-        "{resolved}"
-    );
+    for tile in resolved["results"].as_array().expect("results") {
+        assert_eq!(tile["result"]["status"], "failed", "{resolved}");
+    }
 
     // Each person's site keys are their own.
     PgSiteKeys(pool.clone(), UserId::from_uuid(common::USER))
