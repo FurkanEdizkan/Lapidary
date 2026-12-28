@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use tower::ServiceExt;
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
@@ -13,20 +13,17 @@ async fn switched_off_the_page_says_so_and_nothing_imports_or_checks(pool: sqlx:
     // SAFETY: the only test in this binary, so no other thread reads the environment.
     unsafe { std::env::set_var("LAPIDARY_IMPORT_LINKS", "false") };
     let app = || {
-        router(
-            AppState {
-                db: pool.clone(),
-                blob_root: "/nonexistent-blob-root".into(),
-                upload_dir: "/nonexistent-upload-dir".into(),
-                host_storage_root: None,
-                ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-                inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-                host_ingest_root: None,
-                host_inbox_root: None,
-                touches: Default::default(),
-            },
-            Role::Api,
-        )
+        router(AppState {
+            db: pool.clone(),
+            blob_root: "/nonexistent-blob-root".into(),
+            upload_dir: "/nonexistent-upload-dir".into(),
+            host_storage_root: None,
+            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+            host_ingest_root: None,
+            host_inbox_root: None,
+            touches: Default::default(),
+        })
     };
     let list = app()
         .oneshot(

@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, FolderId, LibraryId, MeshMeasurements};
 use lapidary_db::{IngestRequest, PgFolders, PgIngest, StoredBlobRow};
 use tower::ServiceExt;
@@ -27,20 +27,17 @@ fn blob_root() -> std::path::PathBuf {
 }
 
 fn app(pool: sqlx::PgPool) -> axum::Router {
-    router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
 }
 
 async fn send(pool: &sqlx::PgPool, request: Request<Body>) -> (StatusCode, serde_json::Value) {

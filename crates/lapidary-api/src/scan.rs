@@ -1,21 +1,8 @@
 //! Starting a scan from the browser.
 //!
-//! `Role::Api` out of necessity, not preference, and for exactly the reason `derive.rs`'s
-//! module doc gives for the three trigger routes beside it: `deploy/web/Caddyfile`
-//! proxies `/api/*` to `api:8080` and `web/vite.config.ts` does the same in development,
-//! so there is no route from a browser to the worker at all. A scan route mounted under
-//! `Role::Worker` is a scan button that cannot work.
-//!
-//! This route walks nothing. It writes one `scan_directory` job row, and the worker —
-//! which is the process that mounts `/ingest` and links the CAD kernel — does the walk
-//! and enqueues the per-file jobs into the same batch. That is what lets a scan start
-//! here without `lapidary-api` growing a mount it has no business holding, or a
-//! dependency `xtask check-layers` forbids. See `lapidary_ingest::scan`'s module doc for
-//! why the walk moved into a job, and what had to be true first.
-//!
-//! `lapidary-ingest` keeps its own `POST /scan` on the worker's `:8081`, enqueueing the
-//! same job kind, so `README.md`'s first-run `curl` still works and there is one walk
-//! implementation rather than two.
+//! This route walks nothing. It writes one `scan_directory` job row, and the job loop — in the same
+//! process since S1, linking `lapidary-ingest` — does the walk and enqueues the per-file jobs into the
+//! same batch. See `lapidary_ingest::scan`'s module doc for why the walk is a job.
 
 use crate::AppState;
 use crate::derive::{accept, internal_error, no_such_library};

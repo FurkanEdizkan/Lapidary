@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -24,7 +24,7 @@ async fn send(pool: &sqlx::PgPool, method: &str, body: Option<Value>) -> (Status
     if body.is_some() {
         request = request.header("content-type", "application/json");
     }
-    let response = router(state, Role::Api)
+    let response = router(state)
         .oneshot(
             request
                 .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))

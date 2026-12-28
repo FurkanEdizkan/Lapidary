@@ -21,7 +21,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{
     BlobHash, JobPayload, LibraryId, MeasurementProvenance, MeshMeasurements, PartId,
     RevisionOrigin, SavedFilterId,
@@ -83,7 +83,7 @@ async fn resolve(
         .header("content-type", "application/json")
         .body(Body::from(body.to_string()))
         .expect("request builds");
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(request)
         .await
         .expect("router responds");

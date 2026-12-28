@@ -24,7 +24,6 @@ lapidary-targets.workspace = true
 # Reading a model from Printables, Thingiverse or MyMiniFactory, through the client that refuses
 # private addresses (F3).
 lapidary-sites.workspace = true
-axum.workspace = true
 # Hash first, always: handler.rs computes BLAKE3 over each file's bytes before doing
 # anything else with them.
 blake3.workspace = true
@@ -42,11 +41,12 @@ tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+# `tests/link.rs` serves a site from 127.0.0.1.
+axum.workspace = true
 # `Sites::local` and `Net::allowing_loopback`, so a test can serve a site from 127.0.0.1.
 lapidary-sites = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-tower = { workspace = true, features = ["util"] }
 uuid.workspace = true
 # `archive.rs`'s tests pack a 7z to open.
 sevenz-rust2 = { workspace = true, features = ["compress", "util"] }

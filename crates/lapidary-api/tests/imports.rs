@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::BlobHash;
 use lapidary_db::{PgBlobs, StoredBlobRow};
 use std::path::Path;
@@ -20,20 +20,17 @@ async fn import(
     store: &Path,
     body: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
-    let response = router(
-        AppState {
-            db: pool,
-            blob_root: store.to_path_buf(),
-            upload_dir: uploads.to_path_buf(),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    let response = router(AppState {
+        db: pool,
+        blob_root: store.to_path_buf(),
+        upload_dir: uploads.to_path_buf(),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(
         Request::builder()
             .method("POST")

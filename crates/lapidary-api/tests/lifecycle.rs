@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements, PartId};
 use lapidary_db::{IngestRequest, PgIngest, PgParts, StoredBlobRow};
 use tower::ServiceExt;
@@ -46,7 +46,7 @@ async fn call(pool: sqlx::PgPool, method: &str, uri: &str) -> (StatusCode, serde
 }
 
 async fn call_with(state: AppState, method: &str, uri: &str) -> (StatusCode, serde_json::Value) {
-    let response = router(state, Role::Api)
+    let response = router(state)
         .oneshot(
             Request::builder()
                 .method(method)

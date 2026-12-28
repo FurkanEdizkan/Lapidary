@@ -1,13 +1,10 @@
 //! Starting a library scan, and the walk it starts.
 //!
-//! Two halves that used to be one. [`scan`] is the worker's `POST /scan` route, now a
-//! thin enqueue of a single `scan_directory` job; [`WorkerHandler::scan_directory`] is
-//! the walk itself, running later on a worker, which reads the mounted ingest directory
+//! Two halves that used to be one. `lapidary_api::scan` is the route, a thin enqueue of a
+//! single `scan_directory` job; [`WorkerHandler::scan_directory`] is the walk itself,
+//! running later in the job loop, which reads the mounted ingest directory
 //! and enqueues one `ingest_file` job per mesh candidate that changed since it was indexed (A33). Nothing in either half reads a
 //! file's bytes, hashes anything or invokes the CAD kernel — that is `handler.rs`.
-//! `router()` (`lib.rs`) always mounts the route; see that module's doc for why this
-//! crate, rather than a role check inside `lapidary-api`, is what keeps the open path
-//! from linking the kernel.
 //!
 //! # The walk used to stay in the request, and no longer does
 //!
@@ -79,38 +76,12 @@
 //! candidates the walk finds: the ones it queued, and the ones it found unchanged, which the scan job's
 //! own row counts (A33).
 
-use crate::AppState;
 use crate::handler::{WorkerHandler, classify_db};
-use axum::Json;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use lapidary_core::{BatchId, FileRoot, JobPayload, LibraryId, Outcome, ScanAccepted};
-use lapidary_db::{DbError, PgJobs, PgParts, PgRevisions, PgSources};
+use lapidary_core::{BatchId, FileRoot, JobPayload, LibraryId, Outcome};
+use lapidary_db::{PgJobs, PgParts, PgRevisions, PgSources};
 use lapidary_jobs::HandlerError;
 use lapidary_storage::LibraryReader;
 use std::path::Path as FsPath;
-
-/// Enqueues one `scan_directory` job for `library` and returns `202` with the batch id
-/// the caller polls. The walk happens in [`WorkerHandler::scan_directory`].
-///
-/// Deliberately identical in shape to `lapidary_api::scan`, which is the route a browser
-/// reaches. This one is the worker's own `:8081` surface, kept so `README.md`'s first-run
-/// `curl` keeps working — and kept as an enqueue rather than a second walk, so there is
-/// one walk implementation rather than two that drift.
-pub async fn scan(State(state): State<AppState>, Path(library): Path<LibraryId>) -> Response {
-    match PgJobs(state.db.clone())
-        .enqueue(library, &[JobPayload::ScanDirectory])
-        .await
-    {
-        Ok((batch_id, queued)) => (
-            StatusCode::ACCEPTED,
-            Json(ScanAccepted { batch_id, queued }),
-        )
-            .into_response(),
-        Err(source) => enqueue_failed(&source),
-    }
-}
 
 impl WorkerHandler {
     /// Walks the library's folder under `self.ingest_dir` — reading only: nothing under it is
@@ -408,21 +379,6 @@ fn ingest_dir_unreadable(dir: &FsPath, source: &std::io::Error) -> HandlerError 
             dir.display()
         ),
     }
-}
-
-/// The scan could not be queued at all. Nothing has been written, so retrying the same
-/// request is safe and is what the message asks for.
-fn enqueue_failed(source: &DbError) -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({
-            "message": format!(
-                "Could not queue this scan: {source}. Nothing was queued, so it is safe to \
-                 start the scan again once the database is reachable."
-            )
-        })),
-    )
-        .into_response()
 }
 
 /// What `entry_read_failure` produces. Private and log-only: the per-file failures a

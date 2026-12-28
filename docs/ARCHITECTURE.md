@@ -153,6 +153,9 @@ and one process**: `bin/lapidary-server` links `lapidary-cad`, `lapidary-ingest`
 boundary stays for the reason that outlived the image split: `FORBIDDEN_PAIRS` forbids
 `lapidary-api -> lapidary-cad` unconditionally, so nothing on the open path can reach a
 parser, while the code that reads model files sits in a crate that may depend on it freely.
+*(H2, 2026-12-28, removed what was left: `Role` and its `router(state, role)` argument, and
+`lapidary-ingest`'s own unscoped router and scan handler, which nothing mounted. A scan is started
+only by `lapidary-api`'s route, which checks the person and enqueues the job.)*
 
 ## No kernel at all (owner, 2026-10-03)
 

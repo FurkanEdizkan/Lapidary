@@ -1,18 +1,6 @@
-//! Errors raised while building or configuring this crate's router, as opposed to errors
-//! raised by a handler at request time (those stay local to their handler module, e.g.
-//! `health::healthz` builds its own JSON body).
-//!
-//! One thing about request-time errors does live here, because every handler module makes the same
-//! decision about it: [`log_db_error`], the level a database error deserves.
-
-#[derive(Debug, thiserror::Error)]
-pub enum ApiError {
-    #[error(
-        "`{got}` is not a role. Set LAPIDARY_ROLE to `api` (serves the grid and the open \
-         path) or `worker` (runs ingest). deploy/compose.yaml sets it per service."
-    )]
-    UnknownRole { got: String },
-}
+//! One thing about request-time errors lives here, because every handler module makes the same
+//! decision about it: [`log_db_error`], the level a database error deserves. Each handler builds
+//! its own answer (`health::healthz` its own JSON body).
 
 /// One line for a database error, at the level it deserves, naming the route or widget that asked.
 ///

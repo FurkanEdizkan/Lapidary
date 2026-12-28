@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{Approximate, BlobHash, LibraryId, MeshMeasurements, PartId, RevisionOrigin};
 use lapidary_db::{IngestRequest, PgIngest, PgParts, PgRevisions, RevisionRequest, StoredBlobRow};
 use tower::ServiceExt;
@@ -34,7 +34,7 @@ fn state(pool: sqlx::PgPool) -> AppState {
 }
 
 async fn send(pool: sqlx::PgPool, request: Request<Body>) -> (StatusCode, serde_json::Value) {
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(request)
         .await
         .expect("router responds");

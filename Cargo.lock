@@ -1244,7 +1244,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
- "tower",
  "tracing",
  "uuid",
  "zip",

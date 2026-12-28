@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BatchId, BatchStatus, LibraryId};
 use lapidary_db::PgJobs;
 use tower::ServiceExt;
@@ -33,24 +33,20 @@ fn seeded() -> LibraryId {
 /// turns on exactly that difference.
 async fn get_status(
     pool: sqlx::PgPool,
-    role: Role,
     library: &LibraryId,
     batch: &BatchId,
 ) -> (StatusCode, serde_json::Value) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        role,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let response = app
         .oneshot(
             Request::builder()
@@ -82,7 +78,7 @@ async fn a_running_batch_reports_its_counts(pool: sqlx::PgPool) {
         .expect("enqueues");
     assert_eq!(queued, 2);
 
-    let (status, json) = get_status(pool, Role::Api, &seeded(), &batch).await;
+    let (status, json) = get_status(pool, &seeded(), &batch).await;
 
     assert_eq!(status, StatusCode::OK);
     let body: BatchStatus = serde_json::from_value(json).expect("body is a BatchStatus");
@@ -103,7 +99,7 @@ async fn a_running_batch_reports_its_counts(pool: sqlx::PgPool) {
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn a_batch_id_that_was_never_issued_is_not_found(pool: sqlx::PgPool) {
-    let (status, json) = get_status(pool, Role::Api, &seeded(), &BatchId::new()).await;
+    let (status, json) = get_status(pool, &seeded(), &BatchId::new()).await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(
@@ -126,7 +122,7 @@ async fn a_batch_belonging_to_another_library_is_not_found(pool: sqlx::PgPool) {
         .await
         .expect("enqueues");
 
-    let (status, json) = get_status(pool, Role::Api, &LibraryId::new(), &batch).await;
+    let (status, json) = get_status(pool, &LibraryId::new(), &batch).await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(
@@ -149,29 +145,8 @@ async fn a_batch_that_queued_nothing_has_no_status_resource(pool: sqlx::PgPool) 
         .expect("enqueues nothing, successfully");
     assert_eq!(queued, 0);
 
-    let (status, _) = get_status(pool, Role::Api, &seeded(), &batch).await;
+    let (status, _) = get_status(pool, &seeded(), &batch).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_does_not_serve_batch_status(pool: sqlx::PgPool) {
-    // The open path's reads mount under Role::Api only. The worker process serves health
-    // and its own ingest router (merged in by bin/lapidary-server) and nothing else from
-    // here, so a real batch id must still 404 against it.
-    let (batch, _) = PgJobs(pool.clone())
-        .enqueue_scan(seeded(), &["bracket-lp-1042-03.stl".to_owned()])
-        .await
-        .expect("enqueues");
-
-    let (status, json) = get_status(pool, Role::Worker, &seeded(), &batch).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        json,
-        serde_json::Value::Null,
-        "an empty body proves the route was never mounted, rather than mounted and \
-         answering 404 for a batch it could not find -- which is what a real batch id \
-         makes this test able to tell apart"
-    );
 }
 
 /// A batch with every job finished, which is what makes a stream end after one event.
@@ -197,20 +172,17 @@ async fn seeded_finished_batch(pool: &sqlx::PgPool) -> BatchId {
 /// reader that stopped at the first event would pass over a server that holds the
 /// connection open forever after a batch finishes.
 async fn events(pool: sqlx::PgPool, library: &str, batch: &str) -> Vec<serde_json::Value> {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let response = app
         .oneshot(
             Request::builder()
@@ -282,51 +254,18 @@ async fn a_batch_in_another_library_streams_nothing(pool: sqlx::PgPool) {
     assert!(sent.is_empty(), "leaked: {sent:?}");
 }
 
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_serves_no_event_stream(pool: sqlx::PgPool) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Worker,
-    );
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri(format!(
-                    "/api/libraries/{SEEDED_LIBRARY}/jobs/01931b6e-0000-7000-8000-000000000001/events"
-                ))
-                .body(Body::empty())
-                .expect("request builds"),
-        )
-        .await
-        .expect("router responds");
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-}
-
 async fn send(pool: sqlx::PgPool, method: &str, uri: &str) -> (StatusCode, serde_json::Value) {
-    let response = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    let response = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(
         Request::builder()
             .method(method)

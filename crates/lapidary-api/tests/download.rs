@@ -82,7 +82,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements, PartId, RevisionId};
 use lapidary_db::{IngestRequest, PgIngest, PgParts, StoredBlobRow};
 use std::path::{Path, PathBuf};
@@ -370,20 +370,17 @@ async fn a_compressed_source_comes_back_byte_identical(pool: sqlx::PgPool) {
         seeded.stored_bytes,
         seeded.size_bytes
     );
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) =
         get(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -422,20 +419,17 @@ async fn a_3mf_stored_as_is_comes_back_byte_identical(pool: sqlx::PgPool) {
         seeded.stored_bytes, seeded.size_bytes,
         "3MF is already a deflate ZIP, so ingest stores it as-is (DATA.md §1.2)"
     );
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) =
         get(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -475,20 +469,17 @@ async fn a_part_whose_bytes_have_migrated_downloads_from_its_folder_path(pool: s
         !blob_file(root.path(), &seeded.hash).exists(),
         "this part's bytes exist only at the folder path, not also at the hash"
     );
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) =
         get(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -556,20 +547,17 @@ async fn a_nonzero_recorded_level_at_a_folder_path_still_decodes(pool: sqlx::PgP
         .await
         .expect("query")
         .expect("the ingested revision");
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, _, body) = get(app, &download_uri(revision, "?variant=original")).await;
     assert_eq!(status, StatusCode::OK);
@@ -597,20 +585,17 @@ async fn bytes_at_a_folder_path_that_do_not_hash_truncate_the_download(pool: sql
         b"solid LP-9911-00\nendsolid LP-9911-00\n",
     )
     .expect("overwrite the file with bytes that are not it");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) =
         get_streaming(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -637,20 +622,17 @@ async fn a_turkish_name_is_percent_encoded_in_one_half_and_degraded_in_the_other
 ) {
     let root = tempfile::tempdir().expect("temp dir");
     let seeded = seed(&pool, root.path(), TURKISH_NAME, "stl", &ascii_stl()).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, _) = get(app, &download_uri(seeded.revision, "?variant=original")).await;
     assert_eq!(status, StatusCode::OK);
@@ -684,12 +666,11 @@ async fn an_unknown_variant_and_a_missing_one_are_refused_differently(pool: sqlx
     };
 
     let (converted, _, converted_body) = get(
-        router(state.clone(), Role::Api),
+        router(state.clone()),
         &download_uri(seeded.revision, "?variant=dxf"),
     )
     .await;
-    let (absent, _, absent_body) =
-        get(router(state, Role::Api), &download_uri(seeded.revision, "")).await;
+    let (absent, _, absent_body) = get(router(state), &download_uri(seeded.revision, "")).await;
 
     assert_eq!(converted, StatusCode::BAD_REQUEST);
     assert_eq!(absent, StatusCode::BAD_REQUEST);
@@ -717,20 +698,17 @@ async fn an_unknown_variant_and_a_missing_one_are_refused_differently(pool: sqlx
 async fn a_variant_with_nothing_after_the_equals_reads_as_absent(pool: sqlx::PgPool) {
     let root = tempfile::tempdir().expect("temp dir");
     let seeded = seed(&pool, root.path(), TURKISH_NAME, "stl", &ascii_stl()).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     // `?variant=` is the literal shape of a URL template whose value never got filled in,
     // so the useful answer is the one that says a variant is required — not `` `` is not
@@ -765,7 +743,7 @@ async fn a_deleted_part_is_not_found_and_its_blob_stays_cold(pool: sqlx::PgPool)
     // would pass just as well against a route that never serves anything at all. Its reads
     // go to a `Touches` that is never flushed, so the column below starts empty.
     let (live, _, _) = get(
-        router(state(&lapidary_db::Touches::default()), Role::Api),
+        router(state(&lapidary_db::Touches::default())),
         &download_uri(seeded.revision, "?variant=original"),
     )
     .await;
@@ -783,7 +761,7 @@ async fn a_deleted_part_is_not_found_and_its_blob_stays_cold(pool: sqlx::PgPool)
     // bytes rather than outlive the delete.
     let touches = lapidary_db::Touches::default();
     let (deleted, _, _) = get(
-        router(state(&touches), Role::Api),
+        router(state(&touches)),
         &download_uri(seeded.revision, "?variant=original"),
     )
     .await;
@@ -811,20 +789,17 @@ async fn a_blob_with_no_recorded_compression_level_is_refused_by_name(pool: sqlx
         .execute(&pool)
         .await
         .expect("clear the recorded level");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: touches.clone(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: touches.clone(),
+    });
 
     let (status, _, body) = get(app, &download_uri(seeded.revision, "?variant=original")).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -867,20 +842,17 @@ async fn bytes_that_do_not_hash_to_their_digest_truncate_the_download(pool: sqlx
         blob_file(root.path(), &seeded.hash),
     )
     .expect("overwrite the blob with bytes that are not it");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: touches.clone(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: touches.clone(),
+    });
 
     let (status, headers, body) =
         get_streaming(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -947,20 +919,17 @@ async fn a_file_larger_than_the_stream_buffer_still_comes_back_byte_identical(po
     bytes.extend_from_slice(b"endsolid bracket-lp-1042-03\n");
 
     let seeded = seed(&pool, root.path(), "bracket-lp-1042-03", "stl", &bytes).await;
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) =
         get_streaming(app, &download_uri(seeded.revision, "?variant=original")).await;
@@ -985,33 +954,6 @@ async fn a_file_larger_than_the_stream_buffer_still_comes_back_byte_identical(po
 }
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_does_not_serve_downloads(pool: sqlx::PgPool) {
-    let root = tempfile::tempdir().expect("temp dir");
-    let seeded = seed(&pool, root.path(), TURKISH_NAME, "stl", &ascii_stl()).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Worker,
-    );
-
-    // Resolvable, on disk, and still not served. Both images run this one binary, so a
-    // route mounted unconditionally is a route the worker serves — and `deploy/web/
-    // Caddyfile` proxies only to `api:8080`, so a download mounted there is unreachable
-    // from the browser this slice exists to serve.
-    let (status, _, _) = get(app, &download_uri(seeded.revision, "?variant=original")).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn a_repeated_variant_is_refused_rather_than_resolved(pool: sqlx::PgPool) {
     let root = tempfile::tempdir().expect("temp dir");
     let seeded = seed(&pool, root.path(), TURKISH_NAME, "stl", &ascii_stl()).await;
@@ -1033,7 +975,7 @@ async fn a_repeated_variant_is_refused_rather_than_resolved(pool: sqlx::PgPool) 
     // unknown variant. Both are pinned here because the route once carried a comment
     // claiming the opposite, and nothing tested it.
     let (repeated, _, repeated_body) = get(
-        router(state.clone(), Role::Api),
+        router(state.clone()),
         &download_uri(seeded.revision, "?variant=original&variant=3mf"),
     )
     .await;
@@ -1046,7 +988,7 @@ async fn a_repeated_variant_is_refused_rather_than_resolved(pool: sqlx::PgPool) 
     );
 
     let (escape, _, escape_body) = get(
-        router(state, Role::Api),
+        router(state),
         &download_uri(seeded.revision, "?variant=%ZZ"),
     )
     .await;
@@ -1068,20 +1010,17 @@ async fn a_source_blob_missing_from_disk_is_its_own_500(pool: sqlx::PgPool) {
     // difference is in what the caller is told to do next — a derivative regenerates, so
     // "reload the grid and try the part again" is true there and can never be true here.
     std::fs::remove_file(blob_file(root.path(), &seeded.hash)).expect("remove the blob file");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: touches.clone(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: touches.clone(),
+    });
 
     let (status, _, body) = get(app, &download_uri(seeded.revision, "?variant=original")).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1128,20 +1067,17 @@ async fn a_path_addressed_source_file_missing_from_disk_says_where_to_look(pool:
     let rel = "libraries/default/Fasteners/LP-3120-05/LP-3120-05.stl";
     let seeded = seed_at_path(&pool, root.path(), rel, TURKISH_NAME, "stl", &ascii_stl()).await;
     std::fs::remove_file(root.path().join(rel)).expect("remove the folder-path file");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: touches.clone(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: touches.clone(),
+    });
 
     let (status, _, body) = get(app, &download_uri(seeded.revision, "?variant=original")).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -1180,20 +1116,17 @@ async fn a_rung_variant_is_refused_in_words_that_no_longer_offer_a_rung(pool: sq
     let root = root.path();
     let seeded = seed(&pool, root, "Bracket, LP-1042-03", "stl", &ascii_stl()).await;
     let app = || {
-        router(
-            AppState {
-                db: pool.clone(),
-                blob_root: root.to_path_buf(),
-                upload_dir: PathBuf::from("/nonexistent-upload-dir"),
-                host_storage_root: None,
-                ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-                inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-                host_ingest_root: None,
-                host_inbox_root: None,
-                touches: Default::default(),
-            },
-            Role::Api,
-        )
+        router(AppState {
+            db: pool.clone(),
+            blob_root: root.to_path_buf(),
+            upload_dir: PathBuf::from("/nonexistent-upload-dir"),
+            host_storage_root: None,
+            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+            host_ingest_root: None,
+            host_inbox_root: None,
+            touches: Default::default(),
+        })
     };
 
     for level in ["l0", "l1", "l2"] {
@@ -1244,20 +1177,17 @@ async fn a_format_downloads_as_the_original_in_it_or_as_an_export_and_never_a_me
     let stl = ascii_stl();
     let seeded = seed(&pool, root, "Bracket, LP-1042-03", "stl", &stl).await;
     let app = || {
-        router(
-            AppState {
-                db: pool.clone(),
-                blob_root: root.to_path_buf(),
-                upload_dir: PathBuf::from("/nonexistent-upload-dir"),
-                host_storage_root: None,
-                ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-                inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-                host_ingest_root: None,
-                host_inbox_root: None,
-                touches: Default::default(),
-            },
-            Role::Api,
-        )
+        router(AppState {
+            db: pool.clone(),
+            blob_root: root.to_path_buf(),
+            upload_dir: PathBuf::from("/nonexistent-upload-dir"),
+            host_storage_root: None,
+            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+            host_ingest_root: None,
+            host_inbox_root: None,
+            touches: Default::default(),
+        })
     };
 
     let (status, headers, body) = get(app(), &download_uri(seeded.revision, "?variant=stl")).await;
@@ -1367,20 +1297,17 @@ async fn get_with(
 }
 
 fn app_over(pool: &sqlx::PgPool, root: &Path) -> axum::Router {
-    router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.to_path_buf(),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-            upload_dir: PathBuf::from("/nonexistent-upload-dir"),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool.clone(),
+        blob_root: root.to_path_buf(),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+        upload_dir: PathBuf::from("/nonexistent-upload-dir"),
+    })
 }
 
 const COVER_PATH: &str = "libraries/default/cover-lp-3120-05/cover-lp-3120-05.stl";
@@ -1529,20 +1456,17 @@ async fn seed_in_folders(pool: &sqlx::PgPool, folders: &Path, rel: &str, bytes: 
 }
 
 fn app_over_folders(pool: &sqlx::PgPool, folders: &Path) -> axum::Router {
-    router(
-        AppState {
-            db: pool.clone(),
-            blob_root: PathBuf::from("/nonexistent-blob-root"),
-            host_storage_root: None,
-            ingest_dir: folders.to_path_buf(),
-            inbox_dir: PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-            upload_dir: PathBuf::from("/nonexistent-upload-dir"),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool.clone(),
+        blob_root: PathBuf::from("/nonexistent-blob-root"),
+        host_storage_root: None,
+        ingest_dir: folders.to_path_buf(),
+        inbox_dir: PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+        upload_dir: PathBuf::from("/nonexistent-upload-dir"),
+    })
 }
 
 const IN_FOLDERS: &str = "Covers/cover-lp-3120-05.stl";
@@ -1760,20 +1684,17 @@ async fn a_changed_file_of_the_same_size_never_arrives_whole(pool: sqlx::PgPool)
     let last = other.len() - 2;
     other[last] = if other[last] == b'5' { b'6' } else { b'5' };
     std::fs::write(root.path().join(rel), &other).expect("the same size, other bytes");
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let response = app
         .oneshot(
             Request::builder()

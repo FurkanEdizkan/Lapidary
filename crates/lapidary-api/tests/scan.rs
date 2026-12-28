@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{LibraryId, ScanAccepted};
 use tower::ServiceExt;
 
@@ -32,11 +32,9 @@ fn state(pool: sqlx::PgPool) -> AppState {
     }
 }
 
-/// POSTs the scan route through `Role::Api`, which is the role under test: `Role::Worker`
-/// does not mount it, and `deploy/web/Caddyfile` proxies `/api/*` to `api:8080` only, so
-/// a scan route anywhere else is one no browser can call.
+/// POSTs the scan route.
 async fn scan(pool: sqlx::PgPool, library: &str) -> (StatusCode, serde_json::Value) {
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(
             Request::builder()
                 .method("POST")

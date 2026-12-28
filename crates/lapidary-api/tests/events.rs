@@ -473,20 +473,17 @@ async fn both_streams_ask_not_to_be_buffered(pool: sqlx::PgPool) {
     let shutdown = CancellationToken::new();
     let hub = Hub::spawn(pool.clone(), shutdown.clone()).await;
     let app = common::signed_in(
-        lapidary_api::router(
-            lapidary_api::AppState {
-                db: pool.clone(),
-                blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
-                upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-                host_storage_root: None,
-                ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-                inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-                host_ingest_root: None,
-                host_inbox_root: None,
-                touches: Default::default(),
-            },
-            lapidary_api::Role::Api,
-        )
+        lapidary_api::router(lapidary_api::AppState {
+            db: pool.clone(),
+            blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
+            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+            host_storage_root: None,
+            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+            host_ingest_root: None,
+            host_inbox_root: None,
+            touches: Default::default(),
+        })
         .merge(lapidary_api::events::router(hub, pool.clone())),
         pool.clone(),
     );

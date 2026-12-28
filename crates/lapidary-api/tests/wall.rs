@@ -4,7 +4,7 @@
 mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use lapidary_api::{AppState, Role, router};
+use lapidary_api::{AppState, router};
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements, PartId};
 use lapidary_db::{IngestRequest, PgIngest, StoredBlobRow};
 use serde_json::{Value, json};
@@ -53,9 +53,9 @@ async fn send(
         request = request.header(header::CONTENT_TYPE, "application/json");
     }
     let app = if as_mira {
-        router(state(pool), Role::Api)
+        router(state(pool))
     } else {
-        common::router(state(pool), Role::Api)
+        common::router(state(pool))
     };
     let response = app
         .oneshot(
@@ -128,7 +128,7 @@ async fn mira(pool: &sqlx::PgPool) {
 
 /// A request with no cookie at all: the visitor the sign-in page is for.
 async fn signed_out(pool: &sqlx::PgPool, uri: &str) -> (StatusCode, Value) {
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(
             Request::builder()
                 .uri(uri)
