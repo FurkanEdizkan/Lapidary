@@ -363,7 +363,7 @@ export function breakable(name: string): ReactNode[] {
 }
 
 /** The pack formats (A13), as `lapidary-core`'s `PACK_EXTENSIONS`. */
-const PACKS = ['zip', '7z', 'rar']
+const PACKS = ['zip', '7z', 'rar', 'tar', 'tar.gz', 'tar.xz']
 
 /**
  * The card's one line of figures: the format chip, the part number, then the triangle count with its ≈ before it.

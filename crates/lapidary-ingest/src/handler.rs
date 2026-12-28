@@ -147,9 +147,10 @@ impl JobHandler for WorkerHandler {
 /// What `index_body` indexes: a mesh's bytes, or a pack's size and what it holds (A13).
 enum Body {
     Mesh(Vec<u8>),
+    /// Listed at step 4, past the known-hash check, so a pack seen again is never decompressed again (P1).
     Pack {
         size: u64,
-        contents: serde_json::Value,
+        file: std::path::PathBuf,
     },
 }
 
@@ -434,14 +435,16 @@ impl WorkerHandler {
     ) -> Result<Outcome, HandlerError> {
         refuse_escaping(path)?;
         refuse_escaping(source_path)?;
+        // An upload's archive is opened (A10). One anywhere else in the inbox — an import's, saved over in place — is a
+        // pack, and stays one (P1).
         let format = source_format(path);
-        if crate::archive::ARCHIVES.contains(&format.as_str()) {
+        if path.starts_with("uploads/") && crate::archive::ARCHIVES.contains(&format.as_str()) {
             return self
                 .unpack_upload(batch, library, path, source_path, creator)
                 .await;
         }
-        // A RAR can't be opened, so it is kept as a pack (A13) rather than refused.
-        let filed = if crate::archive::REFUSED_ARCHIVES.contains(&format.as_str()) {
+        // A RAR can't be opened, and a tar isn't opened (P1): each is kept as a pack (A13) rather than refused.
+        let filed = if lapidary_core::is_pack_file(path) {
             self.ingest_pack(
                 library,
                 source_path,
@@ -575,7 +578,7 @@ impl WorkerHandler {
     ///
     /// `path` is where the file is under `root`: the part's own path in the models folder for a scan, the
     /// inbox path for an uploaded RAR.
-    async fn ingest_pack(
+    pub(crate) async fn ingest_pack(
         &self,
         library: LibraryId,
         source_path: &str,
@@ -605,16 +608,11 @@ impl WorkerHandler {
             return Ok(Outcome::Skipped);
         }
         let file = dir.join(path);
-        let format = source_format(source_path);
-        let (hash, size, contents) = tokio::task::spawn_blocking(move || {
+        let hashed = file.clone();
+        let (hash, size) = tokio::task::spawn_blocking(move || {
             let mut hasher = blake3::Hasher::new();
-            let size = hasher.update_reader(std::fs::File::open(&file)?)?.count();
-            let contents = crate::archive::contents(&file, &format);
-            Ok::<_, std::io::Error>((
-                BlobHash::from_bytes(*hasher.finalize().as_bytes()),
-                size,
-                contents,
-            ))
+            let size = hasher.update_reader(std::fs::File::open(&hashed)?)?.count();
+            Ok::<_, std::io::Error>((BlobHash::from_bytes(*hasher.finalize().as_bytes()), size))
         })
         .await
         .map_err(|e| stopped(source_path, "Reading", &e))?
@@ -624,7 +622,7 @@ impl WorkerHandler {
         self.index_body(
             library,
             source_path,
-            Body::Pack { size, contents },
+            Body::Pack { size, file },
             hash,
             origin,
             at,
@@ -741,7 +739,14 @@ impl WorkerHandler {
                 let (measurements, centre_of_mass_mm) = mesh.map_err(classify_cad)?;
                 (Some(measurements), centre_of_mass_mm, embedded, size, None)
             }
-            Body::Pack { size, contents } => (None, None, None, size, Some(contents)),
+            Body::Pack { size, file } => {
+                let fmt = format.clone();
+                let contents =
+                    tokio::task::spawn_blocking(move || crate::archive::contents(&file, &fmt))
+                        .await
+                        .map_err(|e| stopped(source_path, "Listing", &e))?;
+                (None, None, None, size, Some(contents))
+            }
         };
         let blob = StoredBlobRow {
             hash,
@@ -1021,14 +1026,14 @@ pub(crate) fn reap(derivatives: &DerivativeStore, hashes: &[BlobHash]) {
 }
 
 /// The part name shown in the grid. Slice 1 has no part-numbering convention to draw on,
-/// so the file's stem (its name without the extension) is the whole story; falls back to
-/// the full file name on the pathological case where a candidate file (already proven by
-/// `is_model_candidate` to have one of the mesh extensions) somehow has no stem.
+/// so the file's name without its format's extension is the whole story — both of a tar's (P1);
+/// falls back to the full file name when there is nothing else.
 pub(crate) fn part_name(file_name: &str) -> &str {
-    FsPath::new(file_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or(file_name)
+    let name = FsPath::new(file_name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(file_name);
+    lapidary_core::without_format(name)
 }
 
 /// A database error, sorted into "try again" and "never". Every `DbError` a handler can see
@@ -1173,6 +1178,11 @@ mod tests {
     #[test]
     fn part_name_strips_the_stl_extension() {
         assert_eq!(part_name("bracket-lp-1042-03.stl"), "bracket-lp-1042-03");
+        // A tar's two extensions both go, or it would download as `….tar.tar.xz` (P1).
+        assert_eq!(
+            part_name("printables/3diocrity/voron 2.4 (r2).tar.xz"),
+            "voron 2.4 (r2)"
+        );
     }
 
     /// **Every one of the four, not a representative one.** A file this build cannot read is

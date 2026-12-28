@@ -300,3 +300,66 @@ async fn shutdown_waits_for_a_job_in_flight_and_keeps_its_real_outcome(pool: PgP
         "and it must be the outcome the handler actually returned"
     );
 }
+
+/// Counts each time it is entered, then takes longer than a lease to finish.
+struct SlowHandler {
+    seen: AtomicUsize,
+    takes: Duration,
+}
+
+impl JobHandler for SlowHandler {
+    async fn handle(&self, _job: &JobRow) -> Result<Outcome, HandlerError> {
+        self.seen.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(self.takes).await;
+        Ok(Outcome::Ingested)
+    }
+}
+
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_job_that_outlives_its_lease_keeps_it_and_runs_once(pool: PgPool) {
+    // P1: a pack's download, or the listing of a compressed tar, can take minutes against a lease of one. The worker
+    // renews the lease while the job runs, so neither its own other slot nor a second worker takes the job again.
+    PgJobs(pool.clone())
+        .enqueue_scan(seeded(), &["voron-2.4r2-release.tar.xz".to_owned()])
+        .await
+        .expect("enqueues");
+    let handler = Arc::new(SlowHandler {
+        seen: AtomicUsize::new(0),
+        takes: Duration::from_millis(3_500),
+    });
+    let shutdown = CancellationToken::new();
+    let worker = |id: &str| {
+        tokio::spawn(run(
+            PgJobs(pool.clone()),
+            handler.clone(),
+            WorkerConfig {
+                worker_id: id.to_owned(),
+                lease: Duration::from_secs(1),
+                poll_interval: Duration::from_millis(100),
+                concurrency: 2,
+                listen: false,
+            },
+            shutdown.clone(),
+        ))
+    };
+    let (first, second) = (worker("first"), worker("second"));
+
+    wait_until_drained(&pool).await;
+    shutdown.cancel();
+    for worker in [first, second] {
+        worker
+            .await
+            .expect("the worker task joins")
+            .expect("the worker exits cleanly");
+    }
+    assert_eq!(
+        handler.seen.load(Ordering::SeqCst),
+        1,
+        "taken once, and kept"
+    );
+    let state: String = sqlx::query_scalar("SELECT state FROM job")
+        .fetch_one(&pool)
+        .await
+        .expect("reads back");
+    assert_eq!(state, "done");
+}

@@ -150,9 +150,13 @@ enum FileRef {
 /// One model's file: 512 MB. A real kit's largest file in the owner's corpus is 179 MB. Streamed to
 /// disk as it arrives (H2), so this bounds the disk a link import takes, not its memory.
 pub const MAX_FILE_BYTES: usize = 512 * 1024 * 1024;
+/// One model's archive (P1): 4 GiB, a creator's release whole. Streamed to disk like a mesh, so it bounds disk only.
+pub const MAX_PACK_BYTES: usize = 4 * 1024 * 1024 * 1024;
 const JSON_BYTES: usize = 8 * 1024 * 1024;
 const JSON_BUDGET: Duration = Duration::from_secs(30);
 const FILE_BUDGET: Duration = Duration::from_secs(10 * 60);
+/// An archive's whole download: 4 GiB in an hour is about 1.2 MB/s. The job renews its lease meanwhile.
+const PACK_BUDGET: Duration = Duration::from_secs(60 * 60);
 
 /// Which site, and which model on it, a pasted URL names.
 pub fn identify(url: &str) -> Result<(Site, String), SiteError> {
@@ -245,14 +249,19 @@ impl Sites {
             (true, Some(key)) => vec![bearer(key)],
             _ => Vec::new(),
         };
+        let (cap, budget) = if lapidary_core::is_pack_file(&file.name) {
+            (MAX_PACK_BYTES, PACK_BUDGET)
+        } else {
+            (MAX_FILE_BYTES, FILE_BUDGET)
+        };
         let answer = self
             .net
             .fetch_to(
                 &url,
                 Ask {
                     headers,
-                    cap: MAX_FILE_BYTES,
-                    budget: FILE_BUDGET,
+                    cap,
+                    budget,
                     json: None,
                 },
                 dest,

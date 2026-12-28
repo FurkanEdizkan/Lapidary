@@ -13,7 +13,7 @@ Treating these the same is the most common way this kind of app becomes slow and
 
 | Class | Examples | Size | Re-derivable? | Access |
 |---|---|---|---|---|
-| **Source** | STL, 3MF, OBJ, and a `.zip`, `.7z` or `.rar` pack kept whole (A13) — and the STEP and IGES files an install held before they were refused | 1 MB – 2 GB | **Never** | Cold |
+| **Source** | STL, 3MF, OBJ, and a `.zip`, `.7z`, `.rar`, `.tar`, `.tar.gz` or `.tar.xz` pack kept whole (A13, P1) — and the STEP and IGES files an install held before they were refused | 1 MB – 2 GB | **Never** | Cold |
 | **Derivative** | the two slicer exports, `export_stl` and `export_3mf` | 100 KB – 200 MB | Yes, deterministically | Warm |
 | **Preview** | a part's own `part_image` pictures | 5 – 60 KB | **No** — somebody chose them | **Hot** |
 

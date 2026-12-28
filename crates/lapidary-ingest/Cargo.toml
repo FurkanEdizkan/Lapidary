@@ -11,6 +11,10 @@ publish = false
 # An uploaded archive, opened (A10): `archive.rs`. tests/handler.rs also builds a hostile zip with it.
 sevenz-rust2.workspace = true
 zip.workspace = true
+# A tar pack listed, plain, gzipped or xz'd (P1): `archive::contents`.
+tar.workspace = true
+flate2.workspace = true
+lzma-rust2.workspace = true
 lapidary-core.workspace = true
 lapidary-db.workspace = true
 lapidary-storage.workspace = true

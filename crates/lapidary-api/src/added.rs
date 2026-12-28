@@ -223,7 +223,7 @@ pub async fn add_source(
     } else {
         return refused(
             StatusCode::BAD_REQUEST,
-            "That is not a folder, an STL, OBJ or 3MF file, or a zip, 7z or rar in your models folder. Choose one from the list.",
+            "That is not a folder, an STL, OBJ or 3MF file, or a zip, 7z, rar or tar in your models folder. Choose one from the list.",
         );
     };
     let page_url = body

@@ -3,6 +3,7 @@ import type { PackEntry } from "./PackEntry";
 
 /**
  * A pack's contents (A13), read once at ingest from the archive's index: up to 5,000 entries and how many
- * there are, or `unread` saying why there is no list (a RAR, an encrypted or unreadable index).
+ * there are, or `unread` saying why there is no list (a RAR, an encrypted or unreadable index). `partial` says why
+ * the list stops short (P1): a compressed tar read to its cap, or damaged part-way; `total` is then what was read.
  */
-export type PackContents = { entries: Array<PackEntry>, total: number, unread: string | null, };
+export type PackContents = { entries: Array<PackEntry>, total: number, unread: string | null, partial: string | null, };

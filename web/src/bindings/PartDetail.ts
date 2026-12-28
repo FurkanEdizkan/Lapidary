@@ -94,7 +94,7 @@ massG: Approximate<number> | null, sourceHash: BlobHash | null,
  */
 sourceFormat: string | null, sourceBytes: number | null, storedBytes: number | null, compressed: boolean | null, 
 /**
- * What a pack holds (A13): a zip, 7z or rar kept as one item. `None` for a model.
+ * What a pack holds (A13): a zip, 7z, rar or tar (P1) kept as one item. `None` for a model.
  */
 pack: PackContents | null, 
 /**

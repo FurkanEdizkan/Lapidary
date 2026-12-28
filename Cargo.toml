@@ -116,6 +116,12 @@ ts-rs = { version = "12.0.1", features = ["uuid-impl", "jiff-impl"] }
 uuid = { version = "1.26.0", features = ["v7", "serde"] }
 zip = { version = "9.0.4", default-features = false, features = ["deflate", "deflate64"] }
 sevenz-rust2 = { version = "0.24.0", default-features = false }
+# A tar pack listed (P1): pure Rust, `xattr` off, which leaves `filetime` as its one new crate.
+tar = { version = "0.4.47", default-features = false }
+# A .tar.gz and a .tar.xz decompressed to list them (P1): both already in the lock under `zip` and `sevenz-rust2`,
+# taken directly with the backend `zip` already picks, and `xz` added, whose one dependency (`sha2` 0.11) is locked.
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+lzma-rust2 = { version = "0.22.0", default-features = false, features = ["std", "xz"] }
 zstd = "0.13.3"
 
 [workspace.lints.clippy]

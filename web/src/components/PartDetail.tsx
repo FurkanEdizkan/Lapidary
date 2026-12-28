@@ -1707,8 +1707,8 @@ function CopyLink({ part, name, className }: { part: PartId; name: string; class
 
 
 /**
- * What a pack holds (A13), as ingest read it from the archive's index: nothing here opens the file. A RAR,
- * or an index that couldn't be read, says why there is no list.
+ * What a pack holds (A13), as ingest read it from the archive: nothing here opens the file. A RAR, or an index
+ * that couldn't be read, says why there is no list; a list that stops short (P1) says so beneath it.
  */
 function PackSection({ pack }: { pack: PackContents }) {
   // A release usually wraps everything in one folder named after itself: said once, above the list.
@@ -1720,7 +1720,13 @@ function PackSection({ pack }: { pack: PackContents }) {
   return (
     <Section
       title={strings.detail.pack.title}
-      note={pack.unread === null ? strings.detail.pack.count(pack.total) : undefined}
+      note={
+        pack.unread !== null
+          ? undefined
+          : pack.partial === null
+            ? strings.detail.pack.count(pack.total)
+            : strings.detail.pack.atLeast(pack.total)
+      }
     >
       {pack.unread !== null ? (
         <p className="max-w-prose text-sm text-[var(--color-muted)]">{pack.unread}</p>
@@ -1748,6 +1754,9 @@ function PackSection({ pack }: { pack: PackContents }) {
               {strings.detail.pack.more(pack.total - pack.entries.length)}
             </p>
           ) : null}
+          {pack.partial === null ? null : (
+            <p className="mt-2 max-w-prose text-xs text-[var(--color-muted)]">{pack.partial}</p>
+          )}
         </div>
       )}
     </Section>

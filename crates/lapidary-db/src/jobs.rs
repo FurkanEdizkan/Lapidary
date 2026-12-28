@@ -395,6 +395,26 @@ impl PgJobs {
         ))
     }
 
+    /// Push a running job's lease out to `lease` from now, while `worker_id` still holds it (P1). `false` when it does
+    /// not: the lease lapsed and another worker reclaimed the job, whose result is the one that will count.
+    pub async fn renew_lease(
+        &self,
+        id: JobId,
+        worker_id: &str,
+        lease: Duration,
+    ) -> Result<bool, DbError> {
+        let renewed = sqlx::query(
+            "UPDATE job SET lease_expires_at = now() + make_interval(secs => $3) \
+             WHERE id = $1 AND leased_by = $2 AND state = 'running'",
+        )
+        .bind(id.as_uuid())
+        .bind(worker_id)
+        .bind(lease.as_secs_f64())
+        .execute(&self.0)
+        .await?;
+        Ok(renewed.rows_affected() == 1)
+    }
+
     /// Terminal, successful. `last_error` is deliberately left as-is: a job that failed
     /// transiently, retried and then succeeded keeps the reason it retried. That is
     /// diagnostically useful, invisible to users (`BatchStatus` only reports `last_error`

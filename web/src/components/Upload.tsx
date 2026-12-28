@@ -240,10 +240,11 @@ export function uploadFraction(progress: UploadProgress): number {
 }
 
 /**
- * What the files picker offers (A10). A RAR, STEP or IGES file is offered too, so its upload says by name
- * why it isn't taken rather than the picker hiding it.
+ * What the files picker offers (A10). A RAR or a tar is kept as a pack (A13, P1); a STEP or IGES file is offered
+ * too, so its upload says by name why it isn't taken rather than the picker hiding it. A tar's compressed forms are
+ * offered by their last extension, which every picker matches.
  */
-const UPLOAD_ACCEPT = '.stl,.obj,.3mf,.zip,.7z,.rar,.step,.stp,.iges,.igs'
+const UPLOAD_ACCEPT = '.stl,.obj,.3mf,.zip,.7z,.rar,.tar,.gz,.xz,.step,.stp,.iges,.igs'
 
 const UPLOAD_MENU = 'upload-menu'
 
