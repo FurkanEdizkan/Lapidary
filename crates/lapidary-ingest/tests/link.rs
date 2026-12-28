@@ -754,6 +754,30 @@ async fn an_archive_its_site_refuses_leaves_the_pages_meshes_imported(pool: PgPo
         .expect("parts");
     assert_eq!(names, ["Go-Cruise"]);
 
+    // Two archives and no mesh, the first refused: the second is still filed, whichever the page lists first.
+    let kit = zip_of(&[("Go-Cruise/Go-Cruise.stl", STL)]);
+    let base = serve_with(
+        json!([
+            {"id": "gone", "name": "Go-Cruise kit (paid).zip", "fileSize": 4096},
+            {"id": "8", "name": "Go-Cruise kit (free).zip", "fileSize": kit.len()}
+        ]),
+        move |id| (id == "8").then(|| kit.clone()),
+    )
+    .await;
+    let worker = handler(&pool, root.path(), &base);
+    assert_eq!(
+        worker
+            .handle(&job(PRINTABLES))
+            .await
+            .expect("imports the second"),
+        Outcome::Ingested
+    );
+    let packs: Vec<String> = sqlx::query_scalar("SELECT name FROM part WHERE name LIKE '%kit%'")
+        .fetch_all(&pool)
+        .await
+        .expect("parts");
+    assert_eq!(packs, ["Go-Cruise kit (free)"]);
+
     let base = serve_with(
         json!([{"id": "gone", "name": "Go-Cruise kit.zip", "fileSize": 4096}]),
         |_| None,

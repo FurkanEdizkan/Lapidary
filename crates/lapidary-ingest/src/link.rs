@@ -213,7 +213,8 @@ impl WorkerHandler {
         let imports = self.imports_dir(library).await?;
         let mut outcome = Outcome::Skipped;
         let mut filed_any = false;
-        let has_meshes = !meshes.is_empty();
+        // A pack its site refuses for good, kept to answer with only if nothing from the page is filed.
+        let mut refused_pack = None;
         for file in meshes.into_iter().chain(packs) {
             let pack = is_pack_file(&file.name);
             let source_path = format!("{folder}/{}", file.name.replace(['/', '\\'], "_"));
@@ -234,12 +235,10 @@ impl WorkerHandler {
             drop(dest);
             if let Err(refused) = fetched {
                 let _ = std::fs::remove_file(&tmp);
-                // A pack the site won't give leaves what was filed from the page filed.
-                if pack
-                    && (has_meshes || filed_any)
-                    && let HandlerError::Permanent { message } = &refused
-                {
-                    tracing::warn!(site = site.slug(), model = %model.id, file = %file.name, %message, "the page's archive was refused; its meshes are imported without it");
+                // A pack the site won't give costs nothing else on the page its import, whatever order it lists them in.
+                if pack && let HandlerError::Permanent { message } = &refused {
+                    tracing::warn!(site = site.slug(), model = %model.id, file = %file.name, %message, "the page's archive was refused; the rest of the page is imported without it");
+                    refused_pack.get_or_insert(refused);
                     continue;
                 }
                 return Err(refused);
@@ -263,7 +262,10 @@ impl WorkerHandler {
             self.describe_from_page(library, &source_path, site, &model, &pictures)
                 .await;
         }
-        Ok(outcome)
+        match refused_pack {
+            Some(refused) if !filed_any => Err(refused),
+            _ => Ok(outcome),
+        }
     }
 
     /// The creator, the source row and the tags, each only where the part lacks it, and the page's pictures it lacks.

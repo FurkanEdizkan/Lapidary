@@ -57,7 +57,8 @@ async fn held<F: std::future::Future>(
     lease: Duration,
     handling: F,
 ) -> F::Output {
-    let mut every = tokio::time::interval(lease / 3);
+    // Never a zero period, which `interval` refuses: a lease of 0 is the operator's to set.
+    let mut every = tokio::time::interval((lease / 3).max(Duration::from_millis(100)));
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The first tick is now, when the lease is fresh.
     every.tick().await;

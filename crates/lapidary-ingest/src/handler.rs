@@ -147,9 +147,10 @@ impl JobHandler for WorkerHandler {
 /// What `index_body` indexes: a mesh's bytes, or a pack's size and what it holds (A13).
 enum Body {
     Mesh(Vec<u8>),
+    /// Listed at step 4, past the known-hash check, so a pack seen again is never decompressed again (P1).
     Pack {
         size: u64,
-        contents: serde_json::Value,
+        file: std::path::PathBuf,
     },
 }
 
@@ -607,16 +608,11 @@ impl WorkerHandler {
             return Ok(Outcome::Skipped);
         }
         let file = dir.join(path);
-        let format = source_format(source_path);
-        let (hash, size, contents) = tokio::task::spawn_blocking(move || {
+        let hashed = file.clone();
+        let (hash, size) = tokio::task::spawn_blocking(move || {
             let mut hasher = blake3::Hasher::new();
-            let size = hasher.update_reader(std::fs::File::open(&file)?)?.count();
-            let contents = crate::archive::contents(&file, &format);
-            Ok::<_, std::io::Error>((
-                BlobHash::from_bytes(*hasher.finalize().as_bytes()),
-                size,
-                contents,
-            ))
+            let size = hasher.update_reader(std::fs::File::open(&hashed)?)?.count();
+            Ok::<_, std::io::Error>((BlobHash::from_bytes(*hasher.finalize().as_bytes()), size))
         })
         .await
         .map_err(|e| stopped(source_path, "Reading", &e))?
@@ -626,7 +622,7 @@ impl WorkerHandler {
         self.index_body(
             library,
             source_path,
-            Body::Pack { size, contents },
+            Body::Pack { size, file },
             hash,
             origin,
             at,
@@ -743,7 +739,14 @@ impl WorkerHandler {
                 let (measurements, centre_of_mass_mm) = mesh.map_err(classify_cad)?;
                 (Some(measurements), centre_of_mass_mm, embedded, size, None)
             }
-            Body::Pack { size, contents } => (None, None, None, size, Some(contents)),
+            Body::Pack { size, file } => {
+                let fmt = format.clone();
+                let contents =
+                    tokio::task::spawn_blocking(move || crate::archive::contents(&file, &fmt))
+                        .await
+                        .map_err(|e| stopped(source_path, "Listing", &e))?;
+                (None, None, None, size, Some(contents))
+            }
         };
         let blob = StoredBlobRow {
             hash,

@@ -326,9 +326,12 @@ pub(crate) const MAX_LISTED: usize = 5_000;
 pub(crate) const TAR_READ_CAP: u64 = 4 * 1024 * 1024 * 1024;
 /// The most files a tar's list takes (P1): each is a name held in memory. Past this the list stops, and says so.
 const TAR_MAX_ENTRIES: usize = 100_000;
+/// The most name a tar's list holds, all its names together (P1). Names of a few KiB repeat and compress to nothing,
+/// so the read cap alone would let a small file fill memory. Past this the list stops, and says so.
+const TAR_NAME_BYTES: usize = 16 * 1024 * 1024;
 /// The longest GNU long-name or PAX record read (P1). `tar` reads these whole, at whatever size the archive claims, so
 /// they are read here instead; a longer one is passed over and its file listed by the name in its own header.
-const TAR_NAME_RECORD: u64 = 64 * 1024;
+const TAR_NAME_RECORD: u64 = 4 * 1024;
 /// The most memory an `.xz` may ask for to be decompressed, in KiB: `xz -9`'s 64 MiB dictionary and room to spare.
 const XZ_MEMORY_KIB: u32 = 128 * 1024;
 
@@ -355,8 +358,9 @@ pub(crate) fn contents(file: &Path, format: &str) -> serde_json::Value {
             let total = entries.len();
             entries.sort_by(|a, b| a.0.cmp(&b.0));
             entries.truncate(MAX_LISTED);
+            // A NUL is a name's byte to an archive and a refusal to the database's JSON, so it goes.
             let mut listed = serde_json::json!({
-                "entries": entries.into_iter().map(|(path, size)| serde_json::json!({ "path": path, "size": size })).collect::<Vec<_>>(),
+                "entries": entries.into_iter().map(|(path, size)| serde_json::json!({ "path": path.replace('\0', ""), "size": size })).collect::<Vec<_>>(),
                 "total": total,
             });
             if let Some(partial) = partial {
@@ -376,8 +380,16 @@ fn tar_index(file: &Path, format: &str, cap: u64) -> Listed {
     );
     let (entries, stop, cut) = match format {
         "tar" => {
+            let length = open.get_ref().metadata().map_or(u64::MAX, |m| m.len());
             let mut archive = tar::Archive::new(open);
-            let (entries, stop) = tar_walk(archive.entries_with_seek());
+            let (entries, mut stop, end) = tar_walk(archive.entries_with_seek());
+            // Seeking past a file's data never reads it, so a tar cut short inside its last file would look whole.
+            if stop.is_none() && end > length {
+                stop = Some(TarStop::Damaged(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "the archive ends inside its last file",
+                )));
+            }
             (entries, stop, false)
         }
         "tar.gz" => capped(flate2::read::MultiGzDecoder::new(open), cap),
@@ -395,7 +407,8 @@ fn tar_index(file: &Path, format: &str, cap: u64) -> Listed {
         )),
         None => None,
         Some(TarStop::Full) => Some(format!(
-            "This archive holds more than {TAR_MAX_ENTRIES} files; the list stops there."
+            "This archive holds more files, or longer names, than Lapidary lists for one, so the list stops after \
+             {n} file(s)."
         )),
         Some(TarStop::Damaged(e)) if e.kind() == std::io::ErrorKind::OutOfMemory => {
             return Err(format!(
@@ -427,7 +440,7 @@ fn in_units(cap: u64) -> String {
 
 /// Why a tar's list stopped before its end.
 enum TarStop {
-    /// [`TAR_MAX_ENTRIES`] reached.
+    /// [`TAR_MAX_ENTRIES`] or [`TAR_NAME_BYTES`] reached.
     Full,
     /// The archive, or its compression, couldn't be read on.
     Damaged(std::io::Error),
@@ -440,29 +453,32 @@ fn capped<R: Read>(stream: R, cap: u64) -> (Vec<(String, u64)>, Option<TarStop>,
         left: cap,
         cut: false,
     });
-    let (entries, stop) = tar_walk(archive.entries());
+    let (entries, stop, _) = tar_walk(archive.entries());
     (entries, stop, archive.into_inner().cut)
 }
 
-/// A tar's regular files, `(path, size)`, in its order. Read one header at a time (`raw`), so a GNU long name or a PAX
-/// path is read here, to [`TAR_NAME_RECORD`], and never whole by `tar`.
+/// A tar's regular files, `(path, size)`, in its order, and where the last file's data ends. Read one header at a time
+/// (`raw`), so a GNU long name or a PAX path is read here, to [`TAR_NAME_RECORD`], and never whole by `tar`.
 ///
 /// `ponytail:` raw headers leave out a PAX `size` and GNU sparse maps, which only a file past 8 GiB or a sparse file
 /// carries; such an archive's list stops there, said as damage. Handle both if a real pack ever has one.
 fn tar_walk<R: Read>(
     entries: std::io::Result<tar::Entries<'_, R>>,
-) -> (Vec<(String, u64)>, Option<TarStop>) {
+) -> (Vec<(String, u64)>, Option<TarStop>, u64) {
     let mut out = Vec::new();
+    let (mut names, mut end) = (0usize, 0u64);
     let entries = match entries {
         Ok(entries) => entries.raw(true),
-        Err(e) => return (out, Some(TarStop::Damaged(e))),
+        Err(e) => return (out, Some(TarStop::Damaged(e)), end),
     };
     let mut long: Option<Vec<u8>> = None;
     for entry in entries {
         let mut entry = match entry {
             Ok(entry) => entry,
-            Err(e) => return (out, Some(TarStop::Damaged(e))),
+            Err(e) => return (out, Some(TarStop::Damaged(e)), end),
         };
+        let size = entry.header().entry_size().unwrap_or(0);
+        end = end.max(entry.raw_file_position().saturating_add(size));
         let kind = entry.header().entry_type();
         if kind.is_gnu_longname() || kind.is_pax_local_extensions() {
             let mut record = Vec::new();
@@ -470,7 +486,7 @@ fn tar_walk<R: Read>(
                 .take(TAR_NAME_RECORD + 1)
                 .read_to_end(&mut record)
             {
-                return (out, Some(TarStop::Damaged(e)));
+                return (out, Some(TarStop::Damaged(e)), end);
             }
             long = if record.len() as u64 > TAR_NAME_RECORD {
                 None
@@ -494,12 +510,13 @@ fn tar_walk<R: Read>(
         if name.is_empty() {
             continue;
         }
-        if out.len() == TAR_MAX_ENTRIES {
-            return (out, Some(TarStop::Full));
+        names += name.len();
+        if out.len() == TAR_MAX_ENTRIES || names > TAR_NAME_BYTES {
+            return (out, Some(TarStop::Full), end);
         }
         out.push((name.to_owned(), entry.header().size().unwrap_or(0)));
     }
-    (out, None)
+    (out, None, end)
 }
 
 /// A reader that ends at `left` bytes as if its stream had, and keeps whether anything asked past that (P1). A tar that
@@ -834,6 +851,93 @@ mod tests {
         let names = paths(&listed);
         assert!(names.iter().all(|name| name.len() <= 100), "{names:?}");
         assert!(names.contains(&"parts/belt-tensioner.stl"), "{names:?}");
+    }
+
+    #[test]
+    fn pax_names_are_read_and_a_nul_never_reaches_the_list() {
+        // macOS and Python write PAX: the long path is a record of its own, the header's name a stand-in.
+        let root = tempfile::tempdir().expect("a folder");
+        let tarred = root.path().join("pax.tar");
+        let mut builder = tar::Builder::new(std::fs::File::create(&tarred).expect("tar"));
+        let long = format!(
+            "Voron 2.4 (r2) spares/STLs/{}/Bed Frame Spacer [a].stl",
+            "Printed Parts (ABS, 40% infill)".repeat(4)
+        );
+        let mut header = tar::Header::new_ustar();
+        header.set_size(5);
+        header.set_mode(0o644);
+        builder
+            .append_pax_extensions([("path", long.as_bytes())])
+            .expect("pax");
+        builder
+            .append_data(&mut header.clone(), "stand-in.stl", &b"solid"[..])
+            .expect("long");
+        // A NUL inside a name: the database's JSON refuses one, and listing never fails an ingest.
+        builder
+            .append_pax_extensions([("path", &b"z-endstop\0mount.stl"[..])])
+            .expect("pax");
+        builder
+            .append_data(&mut header, "z.stl", &b"solid"[..])
+            .expect("nul");
+        builder.finish().expect("written");
+        drop(builder);
+        let listed = contents(&tarred, "tar");
+        assert_eq!(
+            paths(&listed),
+            [long.as_str(), "z-endstopmount.stl"],
+            "{listed}"
+        );
+    }
+
+    #[test]
+    fn a_tar_of_more_name_than_a_list_holds_stops_and_says_so() {
+        // 5,000 names of 4,000 characters: 20 MB of names, past the 16 MiB a list holds, in a tar that compresses to
+        // almost nothing.
+        let root = tempfile::tempdir().expect("a folder");
+        let tarred = root.path().join("names.tar");
+        let mut builder = tar::Builder::new(std::io::BufWriter::new(
+            std::fs::File::create(&tarred).expect("tar"),
+        ));
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o644);
+        for n in 0..5_000 {
+            let name = format!("{n:05}/{}.stl", "a".repeat(3_990));
+            builder
+                .append_data(&mut header.clone(), &name, std::io::empty())
+                .expect("entry");
+        }
+        builder.into_inner().expect("written");
+        let listed = contents(&tarred, "tar");
+        let total = listed["total"].as_u64().expect("a total");
+        assert!(total > 0 && total < 5_000, "{total}");
+        assert!(
+            listed["partial"]
+                .as_str()
+                .is_some_and(|said| said.contains("longer names")),
+            "{}",
+            listed["partial"]
+        );
+    }
+
+    #[test]
+    fn a_plain_tar_cut_inside_its_last_file_says_its_list_stops_short() {
+        let whole = std::fs::read(release("tar")).expect("tar");
+        let last: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.stl");
+        let at = whole
+            .windows(64)
+            .position(|window| window == &last[..64])
+            .expect("the last file's bytes");
+        let root = tempfile::tempdir().expect("a folder");
+        let cut = root.path().join("cut.tar");
+        std::fs::write(&cut, &whole[..at + 100]).expect("cut");
+        let listed = contents(&cut, "tar");
+        assert!(
+            listed["partial"]
+                .as_str()
+                .is_some_and(|said| said.contains("couldn't be read")),
+            "{listed}"
+        );
     }
 
     #[test]

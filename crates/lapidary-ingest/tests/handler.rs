@@ -3719,12 +3719,27 @@ async fn a_scan_keeps_archives_packed_as_one_part_each(pool: PgPool) {
         &format!("{folder}/Voron 2.4 (r2) spares.tar.xz"),
         &std::fs::read(release("tar.xz")).expect("the fixture"),
     );
+    // And a PAX tar with a NUL in a name, which the database's JSON would refuse.
+    let mut pax = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_ustar();
+    header.set_size(5);
+    header.set_mode(0o644);
+    pax.append_pax_extensions([("path", &b"bed clips\0(r2).stl"[..])])
+        .expect("pax");
+    pax.append_data(&mut header, "stand-in.stl", &b"solid"[..])
+        .expect("entry");
+    stage(
+        ingest_dir.path(),
+        &format!("{folder}/Bed Clips (pax).tar"),
+        &pax.into_inner().expect("written"),
+    );
     whole_folder(&pool).await;
     let handler = handler_over(&pool, ingest_dir.path(), blob_root.path());
     let scanned = scanned_paths(&pool, ingest_dir.path(), blob_root.path()).await;
     assert_eq!(
         scanned,
         [
+            format!("{folder}/Bed Clips (pax).tar"),
             format!("{folder}/TCAA3002 Castigator.zip"),
             format!("{folder}/TCAA3002 Trench Pilgrims.rar"),
             format!("{folder}/Voron 2.4 (r2) spares.tar.xz")
@@ -3775,6 +3790,13 @@ async fn a_scan_keeps_archives_packed_as_one_part_each(pool: PgPool) {
     .await
     .expect("the tar's row");
     assert_eq!(tarred["total"], 3, "{tarred}");
+    let pax: serde_json::Value = sqlx::query_scalar(
+        "SELECT r.contents FROM part p JOIN revision r ON r.part_id = p.id WHERE p.source_path LIKE '%(pax).tar'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the PAX tar's row");
+    assert_eq!(pax["entries"][0]["path"], "bed clips(r2).stl", "{pax}");
     // Filed under its folder, as a model is.
     assert!(
         file_rows(&pool, &format!("{folder}/TCAA3002 Castigator.zip")).await[0].3,
@@ -3782,7 +3804,7 @@ async fn a_scan_keeps_archives_packed_as_one_part_each(pool: PgPool) {
     );
     // Unchanged, a rescan reads nothing and settles as already here.
     assert_eq!(
-        handler.handle(&job_for(&scanned[0])).await.expect("again"),
+        handler.handle(&job_for(&scanned[1])).await.expect("again"),
         Outcome::Skipped
     );
 }
