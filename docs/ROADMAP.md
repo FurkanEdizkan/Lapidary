@@ -4208,6 +4208,7 @@ Each goal's Record, in `docs/goals/`, has its measurements; this is the wave's l
 | Goal | Merged | What |
 |---|---|---|
 | H2 | `7803ade` | Nothing written over a file (rename-noreplace, else a hard link, else a refusal); an import's changed bytes land beside the old; picture blobs counted by the reaper; `Role` and the unscoped ingest route out; the parse budget taken before a file is read; link downloads and bundles streamed, never held whole |
+| H1 | `1781cbd` | A member lands in their own library: the session names it, every page's fallback asks for it, and a rig `member` flow signs in as a second person |
 
 ## Phase 7 — Build graph
 
