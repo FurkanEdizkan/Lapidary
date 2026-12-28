@@ -162,6 +162,7 @@ is [`ACCOUNTS.md`](ACCOUNTS.md).
 | [A42](A42.md) | Library page, made whole | 19 | web | A41 | see [A42.md](A42.md) | — | merged `acf37c6` | `fix/library-page` |
 | [A43](A43.md) | Part, people, settings and session, made whole | 19 | web | A41 | see [A43.md](A43.md) | — | merged `f05db37` | `fix/pages-session` |
 | [A45](A45.md) | Two leftovers from A42 | 19 | web | A42 | see [A45.md](A45.md) | — | merged `428ff84` | `fix/add-leftovers` |
+| [A46](A46.md) | A45's review, answered | 19 | web | A45 | see [A46.md](A46.md) | — | claimed (lane 1) | `fix/a45-review` |
 
 **Migration numbers:** 0063 A1 · 0064 A2 · 0065 A3 · 0066 A4.
 
