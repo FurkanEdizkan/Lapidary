@@ -4,6 +4,7 @@
 //! and without a `worker` feature, so the API image never linked the OCCT kernel. The kernel is
 //! gone, ingest takes about 200 ms a file, and a hobby library does not need four containers. The
 
+mod install;
 mod models_dir;
 mod ports;
 mod web;
@@ -36,15 +37,11 @@ struct Config {
     blob_root: Option<PathBuf>,
     // Where a partial upload is assembled before its bytes are verified and enter the inbox.
     upload_dir: Option<PathBuf>,
-    /// Where Lapidary writes an upload, a link import or a seeded example, once, before indexing
-    /// it like any other file (M4). Never inside `ingest_dir`, which is the owner's and read only.
-    inbox_dir: Option<PathBuf>,
-    /// Where `ingest_dir` and `inbox_dir` are mounted from on the host, for the reason
-    /// `host_storage_root` gives. Ignored unless absolute.
+    /// Where `ingest_dir` is mounted from on the host, for the reason `host_storage_root` gives:
     /// `LAPIDARY_MODELS_DIR` as compose passes it, so set means the operator fixed the folder (A6).
+    /// The inbox is the models folder itself since A2, so it has no variable of its own (H4).
     #[serde(default, deserialize_with = "empty_str_as_none")]
     host_ingest_root: Option<PathBuf>,
-    host_inbox_root: Option<PathBuf>,
     /// The browse root's mount (A6), `/host` under compose: the models folder is chosen inside it.
     #[serde(default, deserialize_with = "empty_str_as_none")]
     host_dir: Option<PathBuf>,
@@ -172,30 +169,12 @@ fn parsers_description() -> String {
 /// exits without letting it get there leaves every in-flight job leased until it expires.
 fn spawn_worker(
     db: lapidary_db::PgPool,
-    config: &Config,
+    worker_config: lapidary_jobs::WorkerConfig,
     ingest_dir: PathBuf,
     inbox_dir: PathBuf,
     blob_root: PathBuf,
-    concurrency: usize,
     shutdown: tokio_util::sync::CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
-    use std::time::Duration;
-
-    let defaults = lapidary_jobs::WorkerConfig::default();
-    let worker_config = lapidary_jobs::WorkerConfig {
-        worker_id: config.worker_id.clone().unwrap_or(defaults.worker_id),
-        lease: config
-            .job_lease_secs
-            .map(Duration::from_secs)
-            .unwrap_or(defaults.lease),
-        poll_interval: config
-            .job_poll_secs
-            .map(Duration::from_secs)
-            .unwrap_or(defaults.poll_interval),
-        concurrency,
-        listen: true,
-    };
-
     // An operator reading container logs can see the worker started and with what, without
     // attaching a debugger to find out whether the loop is running at all.
     tracing::info!(
@@ -286,19 +265,39 @@ async fn shutdown_signal(token: tokio_util::sync::CancellationToken) {
     token.cancel();
 }
 
+/// The job worker's settings: the operator's, else `lapidary_jobs`' defaults. Settings shows the lease and the poll
+/// as they come out of here (H4).
+fn worker_config(config: &Config, concurrency: usize) -> lapidary_jobs::WorkerConfig {
+    use std::time::Duration;
+
+    let defaults = lapidary_jobs::WorkerConfig::default();
+    lapidary_jobs::WorkerConfig {
+        worker_id: config.worker_id.clone().unwrap_or(defaults.worker_id),
+        lease: config
+            .job_lease_secs
+            .map(Duration::from_secs)
+            .unwrap_or(defaults.lease),
+        poll_interval: config
+            .job_poll_secs
+            .map(Duration::from_secs)
+            .unwrap_or(defaults.poll_interval),
+        concurrency,
+        listen: true,
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        // from_env() would default to ERROR, which silences the "listening" line below —
-        // a container-first product that prints nothing on a successful start is not
-        // operable. Default to INFO; LAPIDARY_LOG still overrides.
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::builder()
-                .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
-                .with_env_var("LAPIDARY_LOG")
-                .from_env_lossy(),
-        )
-        .init();
+    // from_env() would default to ERROR, which silences the "listening" line below — a
+    // container-first product that prints nothing on a successful start is not operable.
+    // Default to INFO; LAPIDARY_LOG still overrides. Settings shows the filter as parsed (H4),
+    // since a lossy parse drops what it cannot read.
+    let log = tracing_subscriber::EnvFilter::builder()
+        .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
+        .with_env_var("LAPIDARY_LOG")
+        .from_env_lossy();
+    let log_shown = log.to_string();
+    tracing_subscriber::fmt().with_env_filter(log).init();
 
     let config: Config = Figment::new()
         // Order matters: figment's later merge wins, so the namespaced variable is merged
@@ -424,11 +423,8 @@ async fn main() -> Result<()> {
                 .context("Could not start: LAPIDARY_UPLOAD_DIR is not set. It names where an upload waits until its bytes are checked.")?;
 
         // Since A2 the inbox is the models folder itself: one storage location, where uploads and
-        // imports are written under their own folders. Unset means exactly that.
-        let inbox_dir = config
-            .inbox_dir
-            .clone()
-            .unwrap_or_else(|| ingest_dir.clone());
+        // imports are written under their own folders.
+        let inbox_dir = ingest_dir.clone();
 
         // The worker's own pool, with the long ceiling: nobody waits on a job, and a job that
         // runs long is not a stuck query. The API keeps the interactive one, so a slow job can
@@ -441,13 +437,18 @@ async fn main() -> Result<()> {
         if let Some(examples) = &config.example_dir {
             lapidary_ingest::seed_examples(jobs_db.clone(), &blob_root, &inbox_dir, examples).await;
         }
+        let worker_config = worker_config(&config, import_workers.workers);
+        let install = install::read(
+            &worker_config,
+            host.as_ref().map(|host| host.root.display().to_string()),
+            log_shown,
+        );
         let worker = spawn_worker(
             jobs_db,
-            &config,
+            worker_config,
             ingest_dir.clone(),
             inbox_dir.clone(),
             blob_root.clone(),
-            import_workers.workers,
             shutdown.clone(),
         );
 
@@ -488,8 +489,7 @@ async fn main() -> Result<()> {
             // though it were one is the mistake this guards.
             host_storage_root: store.shown.clone(),
             host_ingest_root: folder.shown.clone(),
-            host_inbox_root: absolute(config.host_inbox_root.as_ref())
-                .or_else(|| folder.shown.clone()),
+            host_inbox_root: folder.shown.clone(),
             ingest_dir,
             inbox_dir,
         })
@@ -507,7 +507,8 @@ async fn main() -> Result<()> {
             ports_db.clone(),
             import_workers.clone(),
             restart.clone(),
-        ));
+        ))
+        .merge(install::routes(ports_db.clone(), install));
         let app = match &config.web_dir {
             Some(dist) => {
                 if !dist.join("index.html").is_file() {
@@ -592,13 +593,6 @@ async fn reset_password(db: lapidary_db::PgPool, username: &str) -> Result<()> {
         "They are signed out everywhere. Sign in with it, then change it on the Profile page."
     );
     Ok(())
-}
-
-/// A host path to show, absolute or nothing — see `Config::host_storage_root`. A relative path is
-/// compose's unset default rather than an operator's choice.
-fn absolute(path: Option<&PathBuf>) -> Option<String> {
-    path.filter(|path| path.is_absolute())
-        .map(|path| path.display().to_string())
 }
 
 /// `LAPIDARY_ROLE` chose between the processes this server used to be split into. One process does

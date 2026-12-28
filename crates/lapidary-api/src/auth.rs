@@ -539,9 +539,15 @@ async fn signed_in(accounts: &PgAccounts, user: &CurrentUser) -> Response {
     response
 }
 
+/// `LAPIDARY_COOKIE_SECURE`: whether the session cookie is sent over https only. Read where the cookie is made and
+/// where Settings shows it (H4), so the two can never disagree.
+pub fn cookie_secure() -> bool {
+    std::env::var("LAPIDARY_COOKIE_SECURE")
+        .is_ok_and(|v| matches!(v.trim(), "true" | "1" | "yes" | "on"))
+}
+
 fn cookie(value: &str, max_age: i64) -> HeaderValue {
-    let secure = std::env::var("LAPIDARY_COOKIE_SECURE")
-        .is_ok_and(|v| matches!(v.trim(), "true" | "1" | "yes" | "on"));
+    let secure = cookie_secure();
     let cookie = format!(
         "{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}",
         if secure { "; Secure" } else { "" }

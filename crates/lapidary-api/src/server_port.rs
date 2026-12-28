@@ -65,6 +65,49 @@ pub struct ModelsFolder {
     pub can_choose: bool,
 }
 
+/// How this install is set up (H4), as the running process found it at start: the facts `deploy/.env` sets that
+/// Settings showed nowhere else. Read-only, and for admins. The struct is the allowlist: a value that is not a field
+/// here is never shown, and nothing here is read from the database URL or any other secret.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallSettings {
+    /// This build's version; the one row no variable sets.
+    pub version: String,
+    /// Who the server runs as (`LAPIDARY_UID`, `LAPIDARY_GID`, else whoever owns `deploy/`). 0 under rootless
+    /// Podman, where the container's root is the person who started it.
+    pub uid: u32,
+    pub gid: u32,
+    /// The CPUs the container may use (`LAPIDARY_CPUS`).
+    pub cpus: Ceiling,
+    /// The memory the container may use, in bytes (`LAPIDARY_MEMORY`).
+    pub memory: Ceiling,
+    /// What the models folder is chosen from, on the host (`LAPIDARY_BROWSE_ROOT`); `None` when nothing is
+    /// mounted to choose from.
+    pub browse_root: Option<String>,
+    /// Whether the session cookie is sent over https only (`LAPIDARY_COOKIE_SECURE`).
+    pub cookie_secure: bool,
+    /// What the log records (`LAPIDARY_LOG`), as the server understood it.
+    pub log: String,
+    /// How long a job is held before another try may take it, in seconds (`LAPIDARY_JOB_LEASE_SECS`).
+    pub job_lease_secs: u32,
+    /// How often the worker looks for a job nothing woke it for, in seconds (`LAPIDARY_JOB_POLL_SECS`).
+    pub job_poll_secs: u32,
+}
+
+/// A ceiling the container runs under, as its cgroup states it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[ts(export)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Ceiling {
+    /// At most this many CPUs, or bytes.
+    Limit { value: f64 },
+    /// The cgroup says `max`.
+    NoLimit,
+    /// There is no cgroup v2 file to read it from (cgroup v1, or not in a container), so it is not known.
+    Unknown,
+}
+
 /// One folder of the host, as the models-folder picker lists it.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
