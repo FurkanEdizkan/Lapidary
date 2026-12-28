@@ -452,6 +452,14 @@ pub struct Ceiling {
     /// doing work — it is one statement held up by another, and the honest answer to a person is
     /// "something else is holding this, try again" rather than a stalled page.
     pub lock: std::time::Duration,
+    /// Plan every statement for the values it runs with (`plan_cache_mode = force_custom_plan`, C1), never a plan kept
+    /// for any value. PostgreSQL plans a prepared statement for its values five times and may then keep one plan for
+    /// all; the grid's reads filter with `$n IS NULL OR …`, which such a plan gets badly wrong. On a 19,158-part
+    /// library the facet read went from 45 ms to past the api's 5 s ceiling once its connection had run it five times.
+    ///
+    /// The api's alone. The worker runs many small statements per file, and planning each one cost its ingest:
+    /// 181–186 s for those 19,221 files with it, 156 s without (2026-12-28).
+    pub custom_plans: bool,
 }
 
 /// The ceiling for a pool somebody is waiting on: the api.
@@ -464,6 +472,7 @@ pub struct Ceiling {
 pub const INTERACTIVE: Ceiling = Ceiling {
     statement: std::time::Duration::from_secs(5),
     lock: std::time::Duration::from_secs(2),
+    custom_plans: true,
 };
 
 /// The ceiling for a pool nobody is waiting on: the worker.
@@ -478,15 +487,12 @@ pub const INTERACTIVE: Ceiling = Ceiling {
 pub const BACKGROUND: Ceiling = Ceiling {
     statement: std::time::Duration::from_secs(600),
     lock: std::time::Duration::from_secs(120),
+    custom_plans: false,
 };
 
 impl Ceiling {
-    /// These ceilings as PostgreSQL startup options on `options`, with `plan_cache_mode = force_custom_plan` (C1).
-    ///
-    /// That one is not a ceiling, but every role's pool is built here. PostgreSQL plans a prepared statement for its
-    /// values five times and may then keep one plan for any value; the grid's reads filter with `$n IS NULL OR …`,
-    /// which such a plan gets badly wrong. On a 19,158-part library the facet read went from 45 ms to past the api's
-    /// 5 s ceiling once its connection had run it five times. Planning each run costs well under a millisecond here.
+    /// These ceilings as PostgreSQL startup options on `options`, and the role's `plan_cache_mode` (see
+    /// [`Ceiling::custom_plans`]), which is not a ceiling but belongs to the role's pool all the same.
     ///
     /// Appended, so anything an operator put in `DATABASE_URL`'s own `options` is kept — and,
     /// since PostgreSQL takes the last `-c` for a setting, ours is the one that wins. That
@@ -507,7 +513,15 @@ impl Ceiling {
                 format!("{}ms", self.statement.as_millis()),
             ),
             ("lock_timeout", format!("{}ms", self.lock.as_millis())),
-            ("plan_cache_mode", "force_custom_plan".to_owned()),
+            (
+                "plan_cache_mode",
+                if self.custom_plans {
+                    "force_custom_plan"
+                } else {
+                    "auto"
+                }
+                .to_owned(),
+            ),
         ])
     }
 }
