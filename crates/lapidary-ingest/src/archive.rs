@@ -600,6 +600,8 @@ mod tests {
                 ("__MACOSX/._plate.3mf", b"junk"),
                 ("../../escape.stl", b"solid x"),
                 ("extras.zip", b"PK"),
+                // P1: a tar inside is an archive inside the archive too, said by name.
+                ("extras/bed clips (r2).tar.gz", b"\x1f\x8b"),
             ],
         );
         let first =
@@ -613,7 +615,14 @@ mod tests {
             first.placed[0].1,
             "uploads/ayse/voron spares (2)/stl/z-endstop-mount.stl"
         );
-        assert_eq!(first.skipped.len(), 2, "{:?}", first.skipped);
+        assert_eq!(first.skipped.len(), 3, "{:?}", first.skipped);
+        assert!(
+            first
+                .skipped
+                .contains(&"extras/bed clips (r2).tar.gz (an archive inside the archive; upload it on its own)".to_owned()),
+            "{:?}",
+            first.skipped
+        );
         assert!(
             !root.path().join("escape.stl").exists()
                 && !root.path().join("uploads/escape.stl").exists()
@@ -812,9 +821,11 @@ mod tests {
         builder
             .append_data(&mut header.clone(), &huge, &b"solid"[..])
             .expect("long");
-        builder
-            .append_data(&mut header, "./parts/belt-tensioner.stl", &b"solid"[..])
-            .expect("dotted");
+        // Written as `tar -cf x.tar ./parts` writes it: `Builder` would drop the `./` from a path it is given.
+        let dotted = b"./parts/belt-tensioner.stl";
+        header.as_old_mut().name[..dotted.len()].copy_from_slice(dotted);
+        header.set_cksum();
+        builder.append(&header, &b"solid"[..]).expect("dotted");
         builder.finish().expect("written");
         drop(builder);
         let listed = contents(&tarred, "tar");
