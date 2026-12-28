@@ -1,12 +1,12 @@
 //! Importing a bundle (Phase 4 slice 2 spec §7).
 //!
-//! The api stores the uploaded ZIP and queues `ImportBundle`. That job reads the whole archive back
-//! and checks it before anything is written (`lapidary_targets::bundle::Bundle::open`), then queues
+//! The api stores the uploaded ZIP and queues `ImportBundle`. That job opens the archive where it is
+//! stored and checks every file in it before anything is written (`lapidary_targets::bundle::Bundle::open`), then queues
 //! one `ImportPart` per part into its own batch, as a scan queues one file per candidate. A part's
 //! job replays its revisions through `index`, oldest first, so every label, parent link and figure
 //! is this library's own, and the rules a scan follows (skipped, revised, unkept) apply unchanged.
 
-use crate::handler::{FileAt, WorkerHandler};
+use crate::handler::{FileAt, WorkerHandler, budget};
 use lapidary_core::{BatchId, BlobHash, FileRoot, JobPayload, LibraryId, Outcome, RevisionOrigin};
 use lapidary_db::{NewPartSource, PgBlobs, PgJobs, PgParts, PgRevisions};
 use lapidary_jobs::HandlerError;
@@ -148,6 +148,9 @@ impl WorkerHandler {
 
         let mut outcome = Outcome::Skipped;
         for revision in &revisions[start..] {
+            // Its share of the parse budget before its bytes leave the bundle (H2), sized from the size the bundle
+            // was checked against.
+            let budget = budget(&part.source_path, revision.size_bytes).await?;
             let bytes = bundle.bytes(&revision.path).map_err(permanent)?;
             // The unpacking job hashed every file; a part's job hashes its own, since the stored
             // bundle could change between the two.
@@ -171,11 +174,14 @@ impl WorkerHandler {
                     revision.path, revision.origin
                 ))
             })?;
-            // Each revision is written where the part's file lives in the inbox and indexed from
-            // there, oldest first, so the one before is marked no longer on disk as the next
-            // replaces it: the bundle's older revisions arrive as rows, the newest as a file.
+            // Each revision is written where the part's file lives in the inbox, oldest first, and indexed from
+            // there. A later revision's different bytes land beside the one before, at `name (2).ext`, never over
+            // it (H2), so every revision the bundle carries arrives with its file.
             let placed = InboxWriter::open(&self.inbox_dir)
-                .put(&format!("{imports}/bundles/{}", part.source_path), &bytes)
+                .put_or_reuse(
+                    &format!("{imports}/bundles/{}", part.source_path),
+                    &mut &bytes[..],
+                )
                 .map_err(|e| {
                     transient(format!(
                         "Could not write {} into the inbox: {e}",
@@ -188,7 +194,7 @@ impl WorkerHandler {
                 mtime_ns: placed.stat.mtime_ns,
             };
             let done = self
-                .index(library, &part.source_path, bytes, hash, origin, at)
+                .index(library, &part.source_path, budget, bytes, hash, origin, at)
                 .await?;
             // The part's own answer: `ingested` for a new part, `revised` when this library already
             // held the start of its history, `skipped` when it held all of it.
@@ -256,7 +262,7 @@ impl WorkerHandler {
         blake3: BlobHash,
         path: &str,
         hash_every_file: bool,
-    ) -> Result<Bundle, HandlerError> {
+    ) -> Result<Bundle<std::fs::File>, HandlerError> {
         let stored = PgBlobs(self.db.clone())
             .blob(&blake3)
             .await
@@ -266,22 +272,31 @@ impl WorkerHandler {
                     "The uploaded bundle {path} is no longer in the blob store. Upload it again."
                 ))
             })?;
-        // ponytail: the bundle is read whole into memory, up to the upload route's 2 GiB. Read it
-        // through a temporary file if the worker's memory cannot hold that.
-        let bytes = LibraryReader::open(&self.blob_root)
-            .get(&blake3, Some(stored.zstd_level))
-            .map_err(|err| {
-                transient(format!("Could not read the uploaded bundle {path}: {err}"))
-            })?;
-        if BlobHash::from_bytes(*blake3::hash(&bytes).as_bytes()) != blake3 {
+        // Opened where it is stored, never read whole (H2): the upload route takes bundles up to 2 GiB, and stores
+        // them as they are.
+        if stored.zstd_level != 0 {
+            return Err(permanent(format!(
+                "The uploaded bundle {path} was stored compressed, which an import cannot open where it is. Upload it again."
+            )));
+        }
+        let cannot = |err: &dyn std::fmt::Display| {
+            transient(format!("Could not read the uploaded bundle {path}: {err}"))
+        };
+        let mut file = LibraryReader::open(&self.blob_root)
+            .open_blob(&blake3)
+            .map_err(|err| cannot(&err))?;
+        let mut hasher = blake3::Hasher::new();
+        std::io::copy(&mut file, &mut hasher).map_err(|err| cannot(&err))?;
+        if BlobHash::from_bytes(*hasher.finalize().as_bytes()) != blake3 {
             return Err(permanent(format!(
                 "The stored bundle {path} no longer hashes to what was uploaded. Upload it again."
             )));
         }
+        std::io::Seek::rewind(&mut file).map_err(|err| cannot(&err))?;
         if hash_every_file {
-            Bundle::open(bytes).map_err(permanent)
+            Bundle::open(file).map_err(permanent)
         } else {
-            Bundle::read(bytes).map_err(permanent)
+            Bundle::read(file).map_err(permanent)
         }
     }
 }

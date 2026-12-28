@@ -10,7 +10,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};
 use axum::middleware::{Next, from_fn};
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use sqlx::PgPool;
 
 /// The account every signed-in test acts as: the admin, as the setup wizard would have made.
@@ -18,9 +18,9 @@ pub const USER: uuid::Uuid = uuid::uuid!("01931b6e-0000-7000-8000-00000000a001")
 pub const USERNAME: &str = "lena.kowalski";
 const TOKEN: [u8; 32] = [0x5a; 32];
 
-pub fn router(state: AppState, role: Role) -> Router {
+pub fn router(state: AppState) -> Router {
     let pool = state.db.clone();
-    signed_in(lapidary_api::router(state, role), pool)
+    signed_in(lapidary_api::router(state), pool)
 }
 
 /// Any router, with the test account's cookie on every request.

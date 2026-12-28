@@ -4,7 +4,7 @@
 mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use lapidary_api::{AppState, Role, router};
+use lapidary_api::{AppState, router};
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements, PartId, UserId};
 use lapidary_db::{IngestRequest, PgBlobs, PgIngest, PgParts, PgSiteKeys, StoredBlobRow};
 use serde_json::{Value, json};
@@ -50,7 +50,7 @@ async fn as_mira(
     if body.is_some() {
         request = request.header(header::CONTENT_TYPE, "application/json");
     }
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(
             request
                 .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))

@@ -18,7 +18,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BatchId, BatchStatus, BlobHash, LibraryId, MeshMeasurements, PartId};
 use lapidary_db::{
     GridQuery, IngestRequest, PartRepository, PgIngest, PgParts, Sort, StoredBlobRow,
@@ -95,26 +95,18 @@ async fn seed_part(pool: &sqlx::PgPool, library: LibraryId, seed: u8, name: &str
 /// distinction is the whole absence test: a route this router never mounted is answered
 /// by axum's own 404, which has an empty body, while a mounted route answering 404
 /// returns this crate's JSON message.
-async fn send(
-    pool: sqlx::PgPool,
-    role: Role,
-    method: &str,
-    uri: String,
-) -> (StatusCode, serde_json::Value) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        role,
-    );
+async fn send(pool: sqlx::PgPool, method: &str, uri: String) -> (StatusCode, serde_json::Value) {
+    let app = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -131,17 +123,10 @@ async fn send(
 
 async fn post_export(
     pool: sqlx::PgPool,
-    role: Role,
     part: PartId,
     format: &str,
 ) -> (StatusCode, serde_json::Value) {
-    send(
-        pool,
-        role,
-        "POST",
-        format!("/api/parts/{part}/exports/{format}"),
-    )
-    .await
+    send(pool, "POST", format!("/api/parts/{part}/exports/{format}")).await
 }
 
 /// Reads a batch back through the route the frontend already polls.
@@ -152,7 +137,6 @@ async fn get_batch(
 ) -> (StatusCode, serde_json::Value) {
     send(
         pool,
-        Role::Api,
         "GET",
         format!("/api/libraries/{library}/jobs/{batch}"),
     )
@@ -168,7 +152,7 @@ async fn an_export_not_built_yet_is_queued_and_one_that_exists_answers_with_its_
 ) {
     let part = seed_part(&pool, library(), 0x42, "Ball knob, LP-9020-00").await;
 
-    let (status, json) = post_export(pool.clone(), Role::Api, part, "3mf").await;
+    let (status, json) = post_export(pool.clone(), part, "3mf").await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(json["queued"], 1);
     let payload: serde_json::Value =
@@ -184,7 +168,7 @@ async fn an_export_not_built_yet_is_queued_and_one_that_exists_answers_with_its_
     // Asking again while that build is still queued watches the same job rather than queuing a
     // second build of the same file.
     let batch = json["batchId"].clone();
-    let (status, json) = post_export(pool.clone(), Role::Api, part, "3mf").await;
+    let (status, json) = post_export(pool.clone(), part, "3mf").await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(json["batchId"], batch, "the batch already building it");
     let derives: i64 = sqlx::query_scalar("SELECT count(*) FROM job WHERE kind = 'derive'")
@@ -215,7 +199,7 @@ async fn an_export_not_built_yet_is_queued_and_one_that_exists_answers_with_its_
         .await
         .expect("the export lands");
 
-    let (status, json) = post_export(pool.clone(), Role::Api, part, "3mf").await;
+    let (status, json) = post_export(pool.clone(), part, "3mf").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["hash"], export.hash.to_hex());
     let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM job")
@@ -224,7 +208,7 @@ async fn an_export_not_built_yet_is_queued_and_one_that_exists_answers_with_its_
         .expect("counts");
     assert_eq!(jobs, 1, "an export that exists queues nothing");
 
-    let (status, json) = post_export(pool.clone(), Role::Api, part, "step").await;
+    let (status, json) = post_export(pool.clone(), part, "step").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
         json["message"]
@@ -233,7 +217,7 @@ async fn an_export_not_built_yet_is_queued_and_one_that_exists_answers_with_its_
         "names what was sent and what to send: {json}"
     );
 
-    let (status, _) = post_export(pool, Role::Api, PartId::new(), "stl").await;
+    let (status, _) = post_export(pool, PartId::new(), "stl").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -247,7 +231,6 @@ async fn the_rung_route_is_gone_and_a_stale_bookmark_meets_axums_own_404(pool: s
     for level in ["l0", "l1", "l2"] {
         let (status, json) = send(
             pool.clone(),
-            Role::Api,
             "POST",
             format!("/api/parts/{part}/rungs/{level}"),
         )
@@ -271,7 +254,7 @@ async fn a_batch_is_enqueued_under_the_parts_own_library_and_no_other(pool: sqlx
     let other = other_library(&pool).await;
     let part = seed_part(&pool, other, 0x51, "Vee block, LP-3072-02").await;
 
-    let (status, json) = post_export(pool.clone(), Role::Api, part, "stl").await;
+    let (status, json) = post_export(pool.clone(), part, "stl").await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let batch: BatchId = json["batchId"]
         .as_str()
@@ -304,27 +287,4 @@ async fn a_batch_is_enqueued_under_the_parts_own_library_and_no_other(pool: sqlx
         .await
         .expect("reads the grid");
     assert!(rows.is_empty());
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_does_not_serve_the_export_route(pool: sqlx::PgPool) {
-    // The id here is one that *works* under `Role::Api`. A 404 for an id that does not exist
-    // would prove nothing, because a mounted handler answers 404 for those too. What separates
-    // "not mounted" from "mounted and says no" is the body: axum's own 404 is empty.
-    let part = seed_part(&pool, library(), 0x61, "Bracket, LP-1042-03").await;
-
-    let (status, json) = post_export(pool.clone(), Role::Worker, part, "stl").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        json,
-        serde_json::Value::Null,
-        "the export route is mounted on worker"
-    );
-
-    // Nothing reached the database through it.
-    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM job")
-        .fetch_one(&pool)
-        .await
-        .expect("counts jobs");
-    assert_eq!(queued, 0);
 }

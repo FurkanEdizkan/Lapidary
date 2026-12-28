@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, ScanAccepted};
 use tower::ServiceExt;
 
@@ -53,7 +53,7 @@ fn server(pool: sqlx::PgPool) -> Server {
 
 impl Server {
     async fn send(&self, request: Request<Body>) -> (StatusCode, serde_json::Value) {
-        let response = router(self.state.clone(), Role::Api)
+        let response = router(self.state.clone())
             .oneshot(request)
             .await
             .expect("router responds");
@@ -539,25 +539,6 @@ async fn uploading_into_a_library_that_does_not_exist_is_a_404(pool: sqlx::PgPoo
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{route} must answer 404");
     }
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_serves_no_upload_route(pool: sqlx::PgPool) {
-    // Not `shared`: one binary builds both routers, so a route mounted unconditionally is
-    // a route the worker serves too — and the worker mounts no upload volume at all.
-    let server = server(pool);
-    let response = router(server.state.clone(), Role::Worker)
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/api/libraries/{SEEDED_LIBRARY}/uploads/probe"))
-                .header("content-type", "application/json")
-                .body(Body::from(r#"{"files":[]}"#))
-                .expect("request builds"),
-        )
-        .await
-        .expect("router responds");
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]

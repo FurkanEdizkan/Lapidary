@@ -102,7 +102,7 @@ pub async fn seed_examples(db: PgPool, blob_root: &Path, inbox: &Path, examples:
             .map_err(|e| e.to_string())
             .and_then(|bytes| {
                 InboxWriter::open(inbox)
-                    .put(&format!("examples/{file}"), &bytes)
+                    .put_or_reuse(&format!("examples/{file}"), &mut &bytes[..])
                     .map_err(|e| e.to_string())
             });
         let placed = match copied {

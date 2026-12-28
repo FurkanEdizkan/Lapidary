@@ -8,13 +8,6 @@
 //! for ever. `POST /api/parts/{id}/exports/{format}` is what is left: the two exports are the
 //! only thing a worker still builds on demand.
 //!
-//! These are on `Role::Api`, and that is necessity rather than preference (design
-//! §3.5). `deploy/web/Caddyfile` proxies `/api/*` to `api:8080` and nothing else, and
-//! `web/vite.config.ts` does the same in development — there is no route from a browser
-//! to the worker at all. A trigger route mounted under `Role::Worker` would be
-//! unreachable from the UI it exists for. `scan.rs` is the other route to reach that
-//! conclusion, and the one that had to change the shape of a scan to act on it.
-//!
 //! Enqueueing is a database write, so none of this needs the kernel, `ingest_dir` or a
 //! source file: the writing still happens in the worker, where `lapidary-cad` is linked
 //! and `xtask check-layers` keeps it. These handlers only write `job` rows.

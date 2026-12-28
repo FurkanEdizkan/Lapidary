@@ -147,9 +147,8 @@ enum FileRef {
     Url { url: String, keyed: bool },
 }
 
-/// One model's file: 512 MB. A real kit's largest file in the owner's corpus is 179 MB.
-// ponytail: whole files in memory, as ingest reads them; stream to a staging file if a site's
-// models outgrow this.
+/// One model's file: 512 MB. A real kit's largest file in the owner's corpus is 179 MB. Streamed to
+/// disk as it arrives (H2), so this bounds the disk a link import takes, not its memory.
 pub const MAX_FILE_BYTES: usize = 512 * 1024 * 1024;
 const JSON_BYTES: usize = 8 * 1024 * 1024;
 const JSON_BUDGET: Duration = Duration::from_secs(30);
@@ -223,13 +222,15 @@ impl Sites {
         }
     }
 
-    /// One of `model`'s files.
-    pub async fn download(
+    /// One of `model`'s files, written to `dest` as it arrives. Nothing is written unless the site hands the file
+    /// over: a refusal is named, never saved as the model.
+    pub async fn download_to(
         &self,
         model: &Model,
         file: &RemoteFile,
         key: Option<&str>,
-    ) -> Result<Vec<u8>, SiteError> {
+        dest: &mut (dyn std::io::Write + Send),
+    ) -> Result<(), SiteError> {
         let (url, keyed) = match &file.get {
             FileRef::Printables { id } => {
                 (printables::download_link(self, &model.id, id).await?, false)
@@ -246,7 +247,7 @@ impl Sites {
         };
         let answer = self
             .net
-            .fetch(
+            .fetch_to(
                 &url,
                 Ask {
                     headers,
@@ -254,11 +255,12 @@ impl Sites {
                     budget: FILE_BUDGET,
                     json: None,
                 },
+                dest,
             )
             .await?;
         refuse(model.site, &answer)?;
         match answer.status {
-            200..=299 => Ok(answer.bytes),
+            200..=299 => Ok(()),
             401 | 403 => Err(SiteError::NotFree { site: model.site }),
             404 => Err(SiteError::NotFound {
                 site: model.site,

@@ -12,7 +12,7 @@ mod detail;
 mod download;
 mod error;
 // `pub` and its own router, unlike every module above: the hub is not a field on `AppState`, which is
-// built in 88 places. `bin/lapidary-server` merges `events::router(hub)` for the api role.
+// built in 88 places. `bin/lapidary-server` merges `events::router(hub)` beside this one.
 pub mod events;
 mod fields;
 mod filters;
@@ -40,7 +40,6 @@ mod wall;
 
 pub use added::{BrowseEntry, BrowseListing, LibrarySource, NewSourceRequest};
 pub use detail::PartDetail;
-pub use error::ApiError;
 pub use folders::FolderNode;
 pub use moves::MovePart;
 pub use parts::{LibraryStorage, PartCard, PartsPage};
@@ -61,8 +60,7 @@ pub struct AppState {
     /// store. Never the blob root: everything under that root is content-addressed and
     /// complete, and a half-transferred file is neither.
     ///
-    /// The `api` role's alone — the worker mounts nothing here and never reads it. See
-    /// `upload.rs`'s module doc for why the staged file, and not a session table, is the
+    /// See `upload.rs`'s module doc for why the staged file, and not a session table, is the
     /// upload's state.
     pub upload_dir: std::path::PathBuf,
     /// Where the storage root is **on the host**, if the deployment has said so.
@@ -103,49 +101,12 @@ impl AppState {
     }
 }
 
-/// Which process this is. `api` serves the open path and must never link the CAD kernel:
-/// its image deliberately does not link `lapidary-cad` (enforced by
-/// `xtask/src/layers.rs`'s `FORBIDDEN_PAIRS` and `cargo xtask check-deploy`), and both
-/// containers run one binary from one router, so anything mounted unconditionally is
-/// served by both.
-///
-/// Ingest itself lives in `lapidary-ingest`, a separate crate `bin/lapidary-server`
-/// merges into the worker process's router only under `Role::Worker` — this crate has no
-/// route, dependency, or type that reaches a source file or the CAD kernel. That split
-/// exists because Task 9 first tried putting the scan handler here, behind `Role`, and
-/// found that a runtime role check cannot substitute for the dependency-graph guarantee:
-/// `lapidary-api` depending on `lapidary-cad` at all — even for a route `Role::Api` never
-/// mounts — makes the `api` container image link the kernel again, which is exactly what
-/// `FORBIDDEN_PAIRS` and the `SERVER_FEATURES` image split exist to prevent. See
-/// `docs/ARCHITECTURE.md`'s crate graph section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    Api,
-    Worker,
-}
-
-impl Role {
-    /// Parses the `LAPIDARY_ROLE` value. Rejects anything but the two known roles rather
-    /// than defaulting — a typo in `deploy/compose.yaml` that silently fell back to `api`
-    /// would put the ingest route nowhere and be very hard to diagnose from the outside.
-    pub fn from_env_str(s: &str) -> Result<Self, ApiError> {
-        match s {
-            "api" => Ok(Role::Api),
-            "worker" => Ok(Role::Worker),
-            other => Err(ApiError::UnknownRole {
-                got: other.to_owned(),
-            }),
-        }
-    }
-}
-
 /// Build the application router. Callers own the listener.
 ///
-/// `role` decides which non-shared routes mount — see `Role`. `/api/healthz` mounts for
-/// both roles: it's how each container proves it's alive, regardless of what it serves.
-/// `Role::Worker` mounts nothing beyond that shared route here — ingest is
-/// `lapidary-ingest`'s router, which `bin/lapidary-server` merges in separately.
-pub fn router(state: AppState, role: Role) -> Router {
+/// One process since S1 (2026-10-16): there is no role, and every route mounts. `/api/healthz` is how
+/// the container proves it is alive. Ingest is not a route here; the scan route enqueues a job that
+/// `lapidary-ingest`'s handler runs in the same process.
+pub fn router(state: AppState) -> Router {
     let shared = Router::new().route("/api/healthz", get(health::healthz));
     // The only routes a browser may call without a session (A1): the wizard's two, signing in and out,
     // and the sign-in wall's pictures (A28), which carry nothing but pictures. Everything in `guarded` is
@@ -158,12 +119,8 @@ pub fn router(state: AppState, role: Role) -> Router {
         )
         .route("/api/wall", get(wall::pictures))
         .route("/api/wall/{image}", get(wall::picture));
-    let by_role = match role {
-        Role::Api => public.merge(guarded(state.db.clone())),
-        Role::Worker => Router::new(),
-    };
     shared
-        .merge(by_role)
+        .merge(public.merge(guarded(state.db.clone())))
         .layer(axum::middleware::from_fn(auth::same_origin))
         .with_state(state)
 }
@@ -180,8 +137,7 @@ fn guarded(db: PgPool) -> Router<AppState> {
         )
         .route("/api/libraries/{id}/parts", get(parts::page))
         .route("/api/libraries/{id}/facets", get(parts::facets))
-        // What that page of cards costs, summed. `Role::Api` with the grid it totals
-        // — see `parts.rs`.
+        // What that page of cards costs, summed — see `parts.rs`.
         .route("/api/libraries/{id}/storage", get(parts::storage))
         // Bundles (Phase 4 slice 2): planned first, so a refusal is said before a
         // download starts, then streamed. In `download.rs`, the one file allowed to read
@@ -219,10 +175,7 @@ fn guarded(db: PgPool) -> Router<AppState> {
             "/api/libraries/{library}/jobs/{batch}/retry",
             post(jobs::retry),
         )
-        // The scan trigger, on `Role::Api` for the same reason the three below it
-        // are: nothing proxies a browser to the worker, so a scan button needs a
-        // route the api serves. It enqueues a `scan_directory` job and walks
-        // nothing — see `scan.rs`.
+        // The scan trigger. It enqueues a `scan_directory` job and walks nothing — see `scan.rs`.
         .route("/api/libraries/{id}/scan", post(scan::scan))
         // What the library holds (A2): the Import browser over the models folder, the files and
         // folders added from it, and the pictures a person chose for one. See `added.rs`.
@@ -283,10 +236,7 @@ fn guarded(db: PgPool) -> Router<AppState> {
             "/api/settings/sites/{site}/check",
             post(site_settings::check),
         )
-        // Upload, in three. `Role::Api` for the same reason the scan trigger above
-        // is — nothing proxies a browser to the worker — and additionally because
-        // this is the process that mounts the blob volume read-write. See
-        // `upload.rs`.
+        // Upload, in three. See `upload.rs`.
         // Both take a manifest of every file in the drop, and axum's default body
         // limit is 2 MB — about 16,000 entries, which a real parts library passes.
         // 8 MiB is roughly 65,000 files, and it is a buffered JSON body inside a
@@ -321,17 +271,12 @@ fn guarded(db: PgPool) -> Router<AppState> {
             get(detail::detail).delete(lifecycle::remove),
         )
         // A part's mesh as a 3MF or an STL, for a slicer, built when first asked for.
-        // The only thing a worker still builds on demand. `Role::Api` out of necessity
-        // rather than preference: nothing proxies a browser to the worker, so a route
-        // mounted there would be unreachable from the UI that exists to call it. See
-        // `derive.rs`'s module doc and design section 3.5.
+        // The only thing a worker still builds on demand. See `derive.rs`'s module doc.
         .route(
             "/api/parts/{id}/exports/{format}",
             post(derive::part_export),
         )
-        // The category tree and the two ways it changes. `Role::Api` for the reason
-        // everything else a browser calls is: nothing proxies a browser to the worker.
-        // None of these four reaches a file — see `folders.rs`, including why a
+        // The category tree and the two ways it changes. None of these four reaches a file — see `folders.rs`, including why a
         // renamed category does not rename its directory.
         .route(
             "/api/libraries/{id}/folders",
@@ -439,9 +384,7 @@ fn guarded(db: PgPool) -> Router<AppState> {
         // route mounted unconditionally is served by both images.
         .route("/api/blob/{blake3}", get(blob::by_hash))
         // The only route in this crate that reads a source file, and the only one
-        // that may — see `download.rs`. `Role::Api` for the same reason the blob
-        // route is: nothing proxies a browser to the worker, and this URL is one a
-        // user clicks.
+        // that may — see `download.rs`.
         .route("/api/revisions/{id}/download", get(download::original))
         // The part's current file, one link that survives new revisions. See
         // `download::current_file`.

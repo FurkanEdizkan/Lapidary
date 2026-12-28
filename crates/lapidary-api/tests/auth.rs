@@ -3,7 +3,7 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use lapidary_api::{AppState, Role, router};
+use lapidary_api::{AppState, router};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -44,7 +44,7 @@ async fn send(
     if body.is_some() {
         request = request.header(header::CONTENT_TYPE, "application/json");
     }
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(
             request
                 .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
@@ -257,7 +257,7 @@ async fn a_session_opens_the_api_and_signing_out_or_a_new_password_closes_it(poo
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn a_change_sent_from_another_site_is_refused_before_it_is_looked_at(pool: sqlx::PgPool) {
-    let response = router(state(&pool), Role::Api)
+    let response = router(state(&pool))
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -275,7 +275,7 @@ async fn a_change_sent_from_another_site_is_refused_before_it_is_looked_at(pool:
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
     // The same request from the page itself is looked at (and refused for its password).
-    let response = router(state(&pool), Role::Api)
+    let response = router(state(&pool))
         .oneshot(
             Request::builder()
                 .method("POST")

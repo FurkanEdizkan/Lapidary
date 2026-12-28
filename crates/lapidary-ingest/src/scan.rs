@@ -1,13 +1,10 @@
 //! Starting a library scan, and the walk it starts.
 //!
-//! Two halves that used to be one. [`scan`] is the worker's `POST /scan` route, now a
-//! thin enqueue of a single `scan_directory` job; [`WorkerHandler::scan_directory`] is
-//! the walk itself, running later on a worker, which reads the mounted ingest directory
+//! Two halves that used to be one. `lapidary_api::scan` is the route, a thin enqueue of a
+//! single `scan_directory` job; [`WorkerHandler::scan_directory`] is the walk itself,
+//! running later in the job loop, which reads the mounted ingest directory
 //! and enqueues one `ingest_file` job per mesh candidate that changed since it was indexed (A33). Nothing in either half reads a
 //! file's bytes, hashes anything or invokes the CAD kernel — that is `handler.rs`.
-//! `router()` (`lib.rs`) always mounts the route; see that module's doc for why this
-//! crate, rather than a role check inside `lapidary-api`, is what keeps the open path
-//! from linking the kernel.
 //!
 //! # The walk used to stay in the request, and no longer does
 //!
@@ -79,38 +76,12 @@
 //! candidates the walk finds: the ones it queued, and the ones it found unchanged, which the scan job's
 //! own row counts (A33).
 
-use crate::AppState;
 use crate::handler::{WorkerHandler, classify_db};
-use axum::Json;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use lapidary_core::{BatchId, FileRoot, JobPayload, LibraryId, Outcome, ScanAccepted};
-use lapidary_db::{DbError, PgJobs, PgParts, PgRevisions, PgSources};
+use lapidary_core::{BatchId, FileRoot, JobPayload, LibraryId, Outcome};
+use lapidary_db::{CurrentRevision, PgJobs, PgParts, PgRevisions, PgSources};
 use lapidary_jobs::HandlerError;
 use lapidary_storage::LibraryReader;
 use std::path::Path as FsPath;
-
-/// Enqueues one `scan_directory` job for `library` and returns `202` with the batch id
-/// the caller polls. The walk happens in [`WorkerHandler::scan_directory`].
-///
-/// Deliberately identical in shape to `lapidary_api::scan`, which is the route a browser
-/// reaches. This one is the worker's own `:8081` surface, kept so `README.md`'s first-run
-/// `curl` keeps working — and kept as an enqueue rather than a second walk, so there is
-/// one walk implementation rather than two that drift.
-pub async fn scan(State(state): State<AppState>, Path(library): Path<LibraryId>) -> Response {
-    match PgJobs(state.db.clone())
-        .enqueue(library, &[JobPayload::ScanDirectory])
-        .await
-    {
-        Ok((batch_id, queued)) => (
-            StatusCode::ACCEPTED,
-            Json(ScanAccepted { batch_id, queued }),
-        )
-            .into_response(),
-        Err(source) => enqueue_failed(&source),
-    }
-}
 
 impl WorkerHandler {
     /// Walks the library's folder under `self.ingest_dir` — reading only: nothing under it is
@@ -191,15 +162,51 @@ impl WorkerHandler {
         // Two sources can cover one file; it is filed once.
         paths.sort();
         paths.dedup();
-
-        // A file as it was when it was indexed is not queued at all (A33): the same test the job makes before it reads
-        // one (A31), made here for every file in one read, so a rescan of an unchanged library is a stat per file
-        // rather than a job per file. The job's own test stays, for a file that changes while the queue drains.
         let current = PgRevisions(self.db.clone())
             .current_by_path(library)
             .await
             .map_err(classify_db)?;
         let reader = LibraryReader::open(&self.ingest_dir);
+
+        // Where the inbox is the models folder (A2's default), this library's own uploads and imports are in the walk. A
+        // file it already files from the inbox — any revision's, since H2 keeps each beside the next — is that part's,
+        // not a part of its own (H2). One the owner has since saved over, while it is still the part's current file, is
+        // that part's next revision. A part filed at the file's own path, as scans before H2 filed these, still follows it.
+        let mut revised_in_inbox = Vec::new();
+        if same_dir(&self.inbox_dir, &self.ingest_dir) {
+            let filed = PgRevisions(self.db.clone())
+                .inbox_paths(library)
+                .await
+                .map_err(classify_db)?;
+            let current_in_inbox: std::collections::HashMap<&str, (&String, &CurrentRevision)> =
+                current
+                    .iter()
+                    .filter(|(_, indexed)| indexed.root == Some(FileRoot::Inbox))
+                    .filter_map(|(source_path, indexed)| {
+                        Some((indexed.storage_path.as_deref()?, (source_path, indexed)))
+                    })
+                    .collect();
+            paths.retain(|path| {
+                if !filed.contains(path) {
+                    return true;
+                }
+                if let Some((source_path, indexed)) = current_in_inbox.get(path.as_str())
+                    && !reader.stat_at(path).is_ok_and(|stat| {
+                        indexed.is_file(FileRoot::Inbox, path, stat.size, stat.mtime_ns)
+                    })
+                {
+                    revised_in_inbox.push(JobPayload::IngestInbox {
+                        path: path.clone(),
+                        source_path: (*source_path).clone(),
+                    });
+                }
+                current.contains_key(path)
+            });
+        }
+
+        // A file as it was when it was indexed is not queued at all (A33): the same test the job makes before it reads
+        // one (A31), made here for every file in one read, so a rescan of an unchanged library is a stat per file
+        // rather than a job per file. The job's own test stays, for a file that changes while the queue drains.
         let (unchanged, paths): (Vec<String>, Vec<String>) = paths.into_iter().partition(|path| {
             current.get(path).is_some_and(|indexed| {
                 reader.stat_at(path).is_ok_and(|stat| {
@@ -223,6 +230,7 @@ impl WorkerHandler {
         let jobs: Vec<JobPayload> = paths
             .into_iter()
             .map(|path| JobPayload::IngestFile { path })
+            .chain(revised_in_inbox)
             .collect();
         // `enqueue_into`, never `enqueue`: the files belong to the batch the browser is
         // already polling. See this module's doc.
@@ -243,6 +251,15 @@ impl WorkerHandler {
         }
         Ok(Outcome::Scanned)
     }
+}
+
+/// Whether two configured directories are one, however each was spelled.
+fn same_dir(a: &FsPath, b: &FsPath) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
 }
 
 /// Whether a path under the models folder is the library owner's to scan: anything but another person's folder in
@@ -408,21 +425,6 @@ fn ingest_dir_unreadable(dir: &FsPath, source: &std::io::Error) -> HandlerError 
             dir.display()
         ),
     }
-}
-
-/// The scan could not be queued at all. Nothing has been written, so retrying the same
-/// request is safe and is what the message asks for.
-fn enqueue_failed(source: &DbError) -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({
-            "message": format!(
-                "Could not queue this scan: {source}. Nothing was queued, so it is safe to \
-                 start the scan again once the database is reachable."
-            )
-        })),
-    )
-        .into_response()
 }
 
 /// What `entry_read_failure` produces. Private and log-only: the per-file failures a

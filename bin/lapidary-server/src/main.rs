@@ -12,7 +12,7 @@ mod workers;
 use anyhow::{Context, Result, bail};
 use figment::Figment;
 use figment::providers::Env;
-use lapidary_api::{AppState, Role, router};
+use lapidary_api::{AppState, router};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -478,24 +478,21 @@ async fn main() -> Result<()> {
         // the process runs, and `shutdown` ends it, which is what ends every open stream.
         let hub = lapidary_api::events::Hub::spawn(db.clone(), shutdown.clone()).await;
         let events_db = db.clone();
-        let api = router(
-            AppState {
-                db,
-                blob_root,
-                upload_dir,
-                touches,
-                // Absolute or nothing — see the field's doc. A relative path here is
-                // compose's unset default rather than an operator's choice, and showing it as
-                // though it were one is the mistake this guards.
-                host_storage_root: store.shown.clone(),
-                host_ingest_root: folder.shown.clone(),
-                host_inbox_root: absolute(config.host_inbox_root.as_ref())
-                    .or_else(|| folder.shown.clone()),
-                ingest_dir,
-                inbox_dir,
-            },
-            Role::Api,
-        )
+        let api = router(AppState {
+            db,
+            blob_root,
+            upload_dir,
+            touches,
+            // Absolute or nothing — see the field's doc. A relative path here is
+            // compose's unset default rather than an operator's choice, and showing it as
+            // though it were one is the mistake this guards.
+            host_storage_root: store.shown.clone(),
+            host_ingest_root: folder.shown.clone(),
+            host_inbox_root: absolute(config.host_inbox_root.as_ref())
+                .or_else(|| folder.shown.clone()),
+            ingest_dir,
+            inbox_dir,
+        })
         .merge(lapidary_api::events::router(hub, events_db))
         // The port's two routes, beside the listeners they move (A5).
         .merge(ports::routes(ports_db.clone(), port_handle.clone()))
@@ -700,29 +697,24 @@ mod tests {
         }
     }
 
-    // The app mounts `lapidary-api`'s scan route, which enqueues, and not `lapidary-ingest`'s,
-    // which walks the folder inside the request. The two are told apart by the one place they
-    // differ: for a library id that names nothing, `lapidary_api::scan` probes first and answers a
-    // clean 404, while `lapidary_ingest::scan` enqueues blind and answers 500 on the foreign key.
+    // The app's router mounts the scan route, and it is `lapidary_api::scan`: for a library id that
+    // names nothing it probes first and answers a clean 404 rather than enqueueing blind.
     #[sqlx::test(migrations = "../../crates/lapidary-db/migrations")]
-    async fn the_api_role_router_serves_its_own_scan_and_not_ingests(pool: sqlx::PgPool) {
+    async fn the_router_serves_the_scan_and_refuses_an_unknown_library(pool: sqlx::PgPool) {
         let pool_for_setup = pool.clone();
-        let app = router(
-            AppState {
-                db: pool,
-                // This test asks only which routes mount; it never reaches the store or
-                // stages an upload.
-                blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
-                host_storage_root: None,
-                host_ingest_root: None,
-                host_inbox_root: None,
-                ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-                inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-                touches: Default::default(),
-                upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            },
-            Role::Api,
-        );
+        let app = router(AppState {
+            db: pool,
+            // This test asks only which routes mount; it never reaches the store or
+            // stages an upload.
+            blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
+            host_storage_root: None,
+            host_ingest_root: None,
+            host_inbox_root: None,
+            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+            touches: Default::default(),
+            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        });
 
         // Signed in the way a person is (A1): the logged code, the wizard's account, its cookie.
         let code = lapidary_api::auth::prepare_setup(&pool_for_setup)
@@ -767,8 +759,7 @@ mod tests {
             .expect("responds");
         assert_eq!(seeded.status(), StatusCode::ACCEPTED);
 
-        // And it is *this crate's* handler. `lapidary_ingest::scan` would answer 202
-        // here, because it never asks whether the library exists.
+        // A library that names nothing is a 404, not a job.
         let absent = app
             .oneshot(
                 Request::builder()

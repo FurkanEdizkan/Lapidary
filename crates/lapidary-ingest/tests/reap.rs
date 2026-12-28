@@ -499,3 +499,46 @@ fn listing(root: &Path) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime, 
     seen.sort();
     seen
 }
+
+/// A picture's blob is a reference like a file's (H2). Before, `recount` and the sweep counted only `file` and
+/// `derivative`, so a blob only a gallery picture named was quarantined by a recount and then reaped — or, held by
+/// `part_image`'s foreign key, made every sweep's transaction roll back.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_blob_only_a_picture_references_is_neither_quarantined_nor_reaped(pool: PgPool) {
+    let blob_root = tempfile::tempdir().expect("temp dir");
+    let part = seed_part(&pool, blob_root.path(), 0xd1, "brackets/LP-1042-03.stl").await;
+    let picture = stage_bytes(blob_root.path(), 0xd2);
+    lapidary_db::PgBlobs(pool.clone())
+        .record_unreferenced(&picture)
+        .await
+        .expect("the picture's blob row");
+    sqlx::query(
+        "INSERT INTO part_image (id, part_id, blake3, origin) VALUES (gen_random_uuid(), $1, $2, 'uploaded')",
+    )
+    .bind(part.as_uuid())
+    .bind(picture.hash.to_hex())
+    .execute(&pool)
+    .await
+    .expect("the picture");
+
+    // A recount — what releasing an imported bundle does — sees the picture.
+    lapidary_db::PgBlobs(pool.clone())
+        .release(&picture.hash)
+        .await
+        .expect("recount");
+    assert_eq!(quarantined(&pool, 0xd2).await, Some(false));
+
+    // And a clock started some other way is cleared by the sweep, not acted on.
+    sqlx::query("UPDATE blob SET quarantined_at = now() - interval '60 days' WHERE blake3 = $1")
+        .bind(picture.hash.to_hex())
+        .execute(&pool)
+        .await
+        .expect("an old clock");
+    let report = lapidary_ingest::reap::sweep(&pool, blob_root.path(), Duration::ZERO)
+        .await
+        .expect("the sweep commits");
+    assert!(report.removed.is_empty(), "{report:?}");
+    assert_eq!(report.un_quarantined, 1);
+    assert!(bytes_exist(blob_root.path(), 0xd2));
+    assert_eq!(quarantined(&pool, 0xd2).await, Some(false));
+}

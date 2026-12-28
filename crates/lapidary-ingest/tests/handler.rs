@@ -2910,6 +2910,37 @@ async fn a_bundle_import_keeps_each_parts_labels_parents_and_origins(pool: PgPoo
     assert_eq!(revision_rows(&pool).await.len(), 3, "nothing twice");
 }
 
+/// A two-revision bundle leaves two files (H2): each revision is written beside the one before rather than over it,
+/// so the older revision keeps its file and its download, not only its row.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_two_revision_bundle_leaves_two_files(pool: PgPool) {
+    let ingest_dir = tempfile::tempdir().expect("temp dir");
+    let blob_root = tempfile::tempdir().expect("temp dir");
+    let handler = handler_over(&pool, ingest_dir.path(), blob_root.path());
+    let bundle = bundle_of(&[(
+        "brackets/bracket-lp-1042-03.stl",
+        &[BRACKET_FIXTURE, SPACER_FIXTURE],
+    )]);
+    import(&handler, &pool, blob_root.path(), &bundle)
+        .await
+        .expect("imports");
+    let files: Vec<(String, bool, String)> = sqlx::query_as(
+        "SELECT f.storage_path, f.on_disk, f.blake3 FROM file f \
+         JOIN revision r ON r.id = f.revision_id ORDER BY r.created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the files");
+    assert_eq!(files.len(), 2);
+    assert_ne!(files[0].0, files[1].0, "two places, not one written twice");
+    for ((at, on_disk, hash), bytes) in files.iter().zip([BRACKET_FIXTURE, SPACER_FIXTURE]) {
+        assert!(on_disk, "{at}");
+        let there = std::fs::read(blob_root.path().join("inbox").join(at)).expect("on disk");
+        assert_eq!(there, bytes);
+        assert_eq!(hash, &hash_hex(bytes));
+    }
+}
+
 /// A bundle carries what a person typed as well as the bytes: the part number, the tags, and each
 /// source's licence. Replaying only the revisions loses all three, and the licence is exactly what a
 /// part has to arrive with when it came from somebody else's library.
@@ -3141,6 +3172,18 @@ async fn a_history_with_a_revert_imports_once_and_a_second_import_skips_it(pool:
         [lapidary_core::Outcome::Ingested]
     );
     assert_eq!(revision_rows(&pool).await.len(), 3);
+    // The revert's bytes are the first revision's file, reused (H2): it is still where its row says, for both.
+    let files: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT f.storage_path, f.on_disk FROM file f \
+         JOIN revision r ON r.id = f.revision_id ORDER BY r.created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the files");
+    assert_eq!(files.len(), 3);
+    assert!(files.iter().all(|(_, on_disk)| *on_disk), "{files:?}");
+    assert_eq!(files[0].0, files[2].0, "one file for the same bytes");
+    assert_ne!(files[0].0, files[1].0);
     assert_eq!(
         import(&handler, &pool, blob_root.path(), &bundle)
             .await

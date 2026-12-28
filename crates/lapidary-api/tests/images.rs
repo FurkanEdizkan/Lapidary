@@ -11,7 +11,7 @@ use image::{ImageBuffer, ImageFormat, Rgba};
 use serde_json::json;
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{LibraryId, PartId};
 use lapidary_db::{IngestRequest, PgIngest, StoredBlobRow};
 use tower::ServiceExt;
@@ -86,7 +86,7 @@ async fn seed_part(pool: &sqlx::PgPool) -> PartId {
 }
 
 async fn send(state: AppState, request: Request<Body>) -> (StatusCode, Vec<u8>) {
-    let response = router(state, Role::Api)
+    let response = router(state)
         .oneshot(request)
         .await
         .expect("router responds");
@@ -181,7 +181,7 @@ async fn a_large_image_becomes_a_blob_that_the_blob_route_will_serve(pool: sqlx:
     let src = json(&body)[0]["src"].as_str().expect("a src").to_owned();
     assert!(src.starts_with("/api/blob/"), "too big to inline: {src}");
 
-    let response = router(state(pool, store.path()), Role::Api)
+    let response = router(state(pool, store.path()))
         .oneshot(
             Request::builder()
                 .uri(&src)
@@ -621,7 +621,7 @@ async fn a_card_addresses_its_inline_picture_and_the_address_serves_it(pool: sql
     let src = card["image"]["src"].as_str().expect("a picture");
     assert_eq!(src, format!("/api/parts/{part}/images/{image}"));
 
-    let response = router(state(pool, store.path()), Role::Api)
+    let response = router(state(pool, store.path()))
         .oneshot(
             Request::builder()
                 .uri(src)

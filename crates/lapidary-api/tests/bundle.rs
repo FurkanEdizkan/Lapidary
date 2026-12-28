@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements, PartId, RevisionOrigin};
 use lapidary_db::{
     IngestRequest, NewPartSource, PgIngest, PgParts, PgRevisions, RevisionRequest, StoredBlobRow,
@@ -121,20 +121,17 @@ async fn post(
     content_type: &str,
     body: String,
 ) -> axum::response::Response {
-    router(
-        AppState {
-            db: pool,
-            blob_root: root.to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool,
+        blob_root: root.to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(
         Request::builder()
             .method("POST")

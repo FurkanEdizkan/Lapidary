@@ -110,6 +110,11 @@ pub enum FetchError {
 
     #[error("That answer is larger than the {} MB this request allows, so Lapidary stopped reading it.", .cap / (1024 * 1024))]
     AnswerTooLarge { cap: usize },
+
+    #[error(
+        "Could not write what this address sent: {detail}. Check that the folder Lapidary writes into has room, then try again."
+    )]
+    Write { detail: String },
 }
 
 /// Fetch the bytes at `url`, or say why not.
@@ -202,9 +207,35 @@ impl Net {
 
     /// `url` with `ask`, following redirects by hand with every check on every hop.
     pub async fn fetch(&self, url: &str, ask: Ask) -> Result<Answer, FetchError> {
-        tokio::time::timeout(ask.budget, follow(url, &ask, self.policy))
-            .await
-            .map_err(|_| FetchError::TimedOut)?
+        tokio::time::timeout(ask.budget, async {
+            let (mut answer, response) = head(url, &ask, self.policy).await?;
+            answer.bytes = read_capped(response, ask.cap).await?;
+            Ok(answer)
+        })
+        .await
+        .map_err(|_| FetchError::TimedOut)?
+    }
+
+    /// [`fetch`](Self::fetch), with a success's body written to `dest` as it arrives rather than held (H2). The
+    /// status is known before any byte is written, and only a 2xx writes: any other answer comes back with the
+    /// start of its body, for its caller to name, and `dest` untouched. `ask.cap` holds while it streams.
+    pub async fn fetch_to(
+        &self,
+        url: &str,
+        ask: Ask,
+        dest: &mut (dyn std::io::Write + Send),
+    ) -> Result<Answer, FetchError> {
+        tokio::time::timeout(ask.budget, async {
+            let (mut answer, mut response) = head(url, &ask, self.policy).await?;
+            if (200..300).contains(&answer.status) {
+                write_capped(response, ask.cap, dest).await?;
+            } else if let Ok(Some(start)) = response.chunk().await {
+                answer.bytes = start.to_vec();
+            }
+            Ok(answer)
+        })
+        .await
+        .map_err(|_| FetchError::TimedOut)?
     }
 }
 
@@ -215,7 +246,12 @@ enum Policy {
     Loopback,
 }
 
-async fn follow(url: &str, ask: &Ask, policy: Policy) -> Result<Answer, FetchError> {
+/// The answer's status and headers, past every redirect, with its body still to read.
+async fn head(
+    url: &str,
+    ask: &Ask,
+    policy: Policy,
+) -> Result<(Answer, reqwest::Response), FetchError> {
     let first = Url::parse(url).map_err(|_| FetchError::NotFetchable)?;
     let mut next = first.clone();
 
@@ -247,13 +283,15 @@ async fn follow(url: &str, ask: &Ask, policy: Policy) -> Result<Answer, FetchErr
                 .headers()
                 .get("cf-mitigated")
                 .is_some_and(|value| value.as_bytes() == b"challenge");
-        let bytes = read_capped(response, ask.cap).await?;
-        return Ok(Answer {
-            status,
-            content_type,
-            cloudflare,
-            bytes,
-        });
+        return Ok((
+            Answer {
+                status,
+                content_type,
+                cloudflare,
+                bytes: Vec::new(),
+            },
+            response,
+        ));
     }
 
     Err(FetchError::TooManyRedirects)
@@ -320,11 +358,22 @@ async fn one_hop(
     })
 }
 
-async fn read_capped(mut response: reqwest::Response, cap: usize) -> Result<Vec<u8>, FetchError> {
+async fn read_capped(response: reqwest::Response, cap: usize) -> Result<Vec<u8>, FetchError> {
+    let mut body = Vec::new();
+    write_capped(response, cap, &mut body).await?;
+    Ok(body)
+}
+
+/// The body into `dest`, chunk by chunk, refused at the first chunk that would take it past `cap`.
+async fn write_capped(
+    mut response: reqwest::Response,
+    cap: usize,
+    dest: &mut (dyn std::io::Write + Send),
+) -> Result<(), FetchError> {
     if response.content_length().is_some_and(|n| n > cap as u64) {
         return Err(FetchError::AnswerTooLarge { cap });
     }
-    let mut body = Vec::new();
+    let mut written = 0usize;
     while let Some(chunk) = response
         .chunk()
         .await
@@ -332,12 +381,15 @@ async fn read_capped(mut response: reqwest::Response, cap: usize) -> Result<Vec<
             detail: e.without_url().to_string(),
         })?
     {
-        if body.len() + chunk.len() > cap {
+        written += chunk.len();
+        if written > cap {
             return Err(FetchError::AnswerTooLarge { cap });
         }
-        body.extend_from_slice(&chunk);
+        dest.write_all(&chunk).map_err(|e| FetchError::Write {
+            detail: e.to_string(),
+        })?;
     }
-    Ok(body)
+    Ok(())
 }
 
 /// **A deny-list of ranges, checked explicitly.** `std`'s `is_global` would be the obvious
@@ -812,5 +864,70 @@ mod http_tests {
             fetch(&format!("{base}/gone")).await,
             Err(FetchError::NotOk { status: 404 })
         ));
+    }
+
+    /// A file is written as it arrives, and only a success is (H2): a refusal hands back its status with
+    /// nothing written, and an answer past the cap stops while it streams, without a length to warn of it.
+    #[tokio::test]
+    async fn a_download_writes_only_a_success_and_stops_at_its_cap() {
+        let chunks = || {
+            axum::body::Body::from_stream(tokio_stream::iter(
+                [vec![0x5a_u8; 800], vec![0x5a_u8; 800]].map(Ok::<_, std::io::Error>),
+            ))
+        };
+        let base = serve(
+            axum::Router::new()
+                .route(
+                    "/missing",
+                    get(|| async {
+                        (
+                            axum::http::StatusCode::NOT_FOUND,
+                            "<html>no such file</html>",
+                        )
+                    }),
+                )
+                .route("/small", get(move || async move { chunks() }))
+                .route("/large", get(move || async move { chunks() })),
+        )
+        .await;
+        let ask = |cap| Ask {
+            cap,
+            budget: BUDGET,
+            ..Ask::default()
+        };
+        let net = Net::allowing_loopback();
+
+        let mut written = Vec::new();
+        let missing = net
+            .fetch_to(&format!("{base}/missing"), ask(4096), &mut written)
+            .await
+            .expect("answers");
+        assert_eq!(missing.status, 404);
+        assert!(missing.bytes.starts_with(b"<html>"), "kept to be named");
+        assert!(written.is_empty(), "a refusal writes nothing");
+
+        let mut written = Vec::new();
+        let small = net
+            .fetch_to(&format!("{base}/small"), ask(4096), &mut written)
+            .await
+            .expect("answers");
+        assert_eq!(small.status, 200);
+        assert_eq!(written.len(), 1600);
+        assert!(
+            small.bytes.is_empty(),
+            "the body went to the file, not memory"
+        );
+
+        let mut written = Vec::new();
+        assert!(matches!(
+            net.fetch_to(&format!("{base}/large"), ask(1024), &mut written)
+                .await,
+            Err(FetchError::AnswerTooLarge { cap: 1024 })
+        ));
+        assert!(
+            written.len() <= 1024,
+            "wrote {} past a 1024-byte cap",
+            written.len()
+        );
     }
 }

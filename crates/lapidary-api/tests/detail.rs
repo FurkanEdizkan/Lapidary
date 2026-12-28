@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{LibraryId, PartId, RevisionId};
 use lapidary_db::{IngestRequest, PgIngest, StoredBlobRow};
 use tower::ServiceExt;
@@ -34,7 +34,7 @@ fn state(pool: sqlx::PgPool) -> AppState {
 }
 
 async fn get(pool: sqlx::PgPool, part: &str) -> (StatusCode, serde_json::Value) {
-    let response = router(state(pool), Role::Api)
+    let response = router(state(pool))
         .oneshot(
             Request::builder()
                 .uri(format!("/api/parts/{part}"))
@@ -220,22 +220,6 @@ async fn a_deleted_part_and_a_part_that_never_existed_answer_alike(pool: sqlx::P
     let (absent, _) = get(pool, "01931b6e-0000-7000-8000-00000000dead").await;
     assert_eq!(deleted, StatusCode::NOT_FOUND);
     assert_eq!(absent, StatusCode::NOT_FOUND);
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_serves_no_detail_route(pool: sqlx::PgPool) {
-    // One binary builds both routers, so a route mounted unconditionally is served by the
-    // worker image too.
-    let response = router(state(pool), Role::Worker)
-        .oneshot(
-            Request::builder()
-                .uri("/api/parts/01931b6e-0000-7000-8000-000000000001")
-                .body(Body::empty())
-                .expect("request builds"),
-        )
-        .await
-        .expect("router responds");
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 /// The two fields the "show in folder" and "move to…" controls are built on.

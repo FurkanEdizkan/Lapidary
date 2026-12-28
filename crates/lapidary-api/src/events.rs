@@ -12,8 +12,8 @@
 //! # Why it has its own router
 //!
 //! `AppState` is built in 88 places, most of them tests that have no hub and want none. So the hub is not
-//! a field on it: [`router`] takes the hub as its own state and `bin/lapidary-server` merges it for the
-//! api role, the way it merges `lapidary-ingest`'s router for the worker.
+//! a field on it: [`router`] takes the hub as its own state and `bin/lapidary-server` merges it beside
+//! the application's router.
 //!
 //! # What ends what
 //!

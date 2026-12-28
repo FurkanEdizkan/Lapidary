@@ -8,7 +8,7 @@
 //! carries them again, which is where readers look.
 
 use serde::{Deserialize, Serialize};
-use std::io::{self, Cursor, Read, Write};
+use std::io::{self, Read, Seek, Write};
 
 /// `manifest.json`'s `format`, so an importer can tell a bundle from any other ZIP.
 pub const FORMAT: &str = "lapidary-bundle";
@@ -270,31 +270,34 @@ pub const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// A bundle read back and checked whole before anything is written: every name inside it, every
 /// file stored as it is, the manifest's format and version, and every revision's file present at
 /// the size and BLAKE3 the manifest names, with an origin this build knows.
-pub struct Bundle {
+///
+/// Read from wherever `R` is — the stored file, for an import (H2) — and never held whole: a revision is
+/// hashed as it streams past, and only the one a part's job files is read into memory.
+pub struct Bundle<R> {
     pub manifest: Manifest,
-    archive: zip::ZipArchive<Cursor<Vec<u8>>>,
+    archive: zip::ZipArchive<R>,
 }
 
-impl Bundle {
+impl<R: Read + Seek> Bundle<R> {
     /// Checked whole: every revision's bytes read and hashed against the manifest. What the job
     /// that unpacks a bundle does, once.
-    pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
-        Self::load(bytes, true)
+    pub fn open(reader: R) -> Result<Self, String> {
+        Self::load(reader, true)
     }
 
     /// Checked in shape only: names, stored entries, the manifest, every revision's file present at
     /// its size. What a part's job does, hashing only its own revisions as it reads them.
-    pub fn read(bytes: Vec<u8>) -> Result<Self, String> {
-        Self::load(bytes, false)
+    pub fn read(reader: R) -> Result<Self, String> {
+        Self::load(reader, false)
     }
 
-    fn load(bytes: Vec<u8>, hash_every_file: bool) -> Result<Self, String> {
+    fn load(reader: R, hash_every_file: bool) -> Result<Self, String> {
         let refuse = |detail: String| {
             format!(
                 "This is not a bundle Lapidary can import: {detail}. Export it again from Lapidary, then import it."
             )
         };
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+        let mut archive = zip::ZipArchive::new(reader)
             .map_err(|err| refuse(format!("it does not open as a ZIP ({err})")))?;
         if archive.len() > MAX_IMPORT_ENTRIES {
             return Err(refuse(format!(
@@ -362,21 +365,24 @@ impl Bundle {
                         revision.rev_label, part.source_path, revision.origin
                     )));
                 }
+                let mut entry = archive.by_name(&revision.path).map_err(|_| {
+                    refuse(format!(
+                        "it has no file at {}, which its manifest names",
+                        revision.path
+                    ))
+                })?;
                 let matches = if hash_every_file {
-                    let bytes = read_entry(&mut archive, &revision.path).map_err(refuse)?;
-                    bytes.len() as u64 == revision.size_bytes
-                        && blake3::hash(&bytes).to_hex().as_str() == revision.blake3
+                    let mut hasher = blake3::Hasher::new();
+                    let read = io::copy(&mut entry, &mut hasher).map_err(|err| {
+                        refuse(format!(
+                            "the file at {} cannot be read ({err})",
+                            revision.path
+                        ))
+                    })?;
+                    read == revision.size_bytes
+                        && hasher.finalize().to_hex().as_str() == revision.blake3
                 } else {
-                    archive
-                        .by_name(&revision.path)
-                        .map_err(|_| {
-                            refuse(format!(
-                                "it has no file at {}, which its manifest names",
-                                revision.path
-                            ))
-                        })?
-                        .size()
-                        == revision.size_bytes
+                    entry.size() == revision.size_bytes
                 };
                 if !matches {
                     return Err(refuse(format!(
@@ -391,22 +397,16 @@ impl Bundle {
 
     /// One revision's bytes, which [`Bundle::open`] has already checked.
     pub fn bytes(&mut self, path: &str) -> Result<Vec<u8>, String> {
-        read_entry(&mut self.archive, path)
+        let mut entry = self
+            .archive
+            .by_name(path)
+            .map_err(|_| format!("it has no file at {path}, which its manifest names"))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|err| format!("the file at {path} cannot be read ({err})"))?;
+        Ok(bytes)
     }
-}
-
-fn read_entry(
-    archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>,
-    path: &str,
-) -> Result<Vec<u8>, String> {
-    let mut entry = archive
-        .by_name(path)
-        .map_err(|_| format!("it has no file at {path}, which its manifest names"))?;
-    let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
-    entry
-        .read_to_end(&mut bytes)
-        .map_err(|err| format!("the file at {path} cannot be read ({err})"))?;
-    Ok(bytes)
 }
 
 /// A name that stays inside the archive, and inside a library once a part is filed under it: no
@@ -512,10 +512,10 @@ mod tests {
     fn a_bundle_opens_whole_and_hands_back_each_revisions_bytes() {
         let flange: &[u8] = b"solid flange-dn40-lp-3310-02\nendsolid\n";
         let manifest = manifest_for(&[("flanges/flange-dn40-lp-3310-02.stl", flange)]);
-        let mut bundle = Bundle::open(archive(
+        let mut bundle = Bundle::open(Cursor::new(archive(
             &[("flanges/flange-dn40-lp-3310-02.stl", flange)],
             Some(&manifest),
-        ))
+        )))
         .expect("opens");
         assert_eq!(bundle.manifest, manifest);
         assert_eq!(
@@ -532,10 +532,10 @@ mod tests {
         let path = "flanges/flange-dn40-lp-3310-02.stl";
         let good = manifest_for(&[(path, flange)]);
 
-        let escaping = Bundle::open(archive(
+        let escaping = Bundle::open(Cursor::new(archive(
             &[(path, flange), ("../../.ssh/id_ed25519", b"key")],
             Some(&good),
-        ));
+        )));
         assert!(
             escaping
                 .err()
@@ -543,7 +543,7 @@ mod tests {
         );
 
         assert!(
-            Bundle::open(archive(&[(path, flange)], None))
+            Bundle::open(Cursor::new(archive(&[(path, flange)], None)))
                 .err()
                 .is_some_and(|message| message.contains("manifest.json"))
         );
@@ -551,20 +551,26 @@ mod tests {
         let mut wrong_hash = good.clone();
         wrong_hash.parts[0].revisions[0].blake3 = "00".repeat(32);
         assert!(
-            Bundle::open(archive(&[(path, flange)], Some(&wrong_hash)))
+            Bundle::open(Cursor::new(archive(&[(path, flange)], Some(&wrong_hash))))
                 .err()
                 .is_some_and(|message| message.contains("size or hash"))
         );
 
         let mut newer = good.clone();
         newer.version = VERSION + 1;
-        assert!(Bundle::open(archive(&[(path, flange)], Some(&newer))).is_err());
+        assert!(Bundle::open(Cursor::new(archive(&[(path, flange)], Some(&newer)))).is_err());
 
         let mut unknown_origin = good;
         unknown_origin.parts[0].revisions[0].origin = "teleport".to_owned();
-        assert!(Bundle::open(archive(&[(path, flange)], Some(&unknown_origin))).is_err());
+        assert!(
+            Bundle::open(Cursor::new(archive(
+                &[(path, flange)],
+                Some(&unknown_origin)
+            )))
+            .is_err()
+        );
 
-        assert!(Bundle::open(b"not a zip at all".to_vec()).is_err());
+        assert!(Bundle::open(Cursor::new(b"not a zip at all".to_vec())).is_err());
     }
 
     #[test]

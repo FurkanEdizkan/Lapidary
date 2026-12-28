@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -24,20 +24,17 @@ async fn send(
         None => request.body(Body::empty()),
     }
     .expect("request builds");
-    let response = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    let response = router(AppState {
+        db: pool.clone(),
+        blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(request)
     .await
     .expect("router responds");

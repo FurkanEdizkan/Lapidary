@@ -16,6 +16,10 @@ use sqlx::PgPool;
 use std::net::Ipv4Addr;
 
 const STL: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.stl");
+/// What the owner saves over an imported file with.
+const CUBE: &[u8] = include_bytes!("../../../fixtures/cube.stl");
+/// The same file name re-exported by its creator: other bytes, a revision.
+const STL_V2: &[u8] = include_bytes!("../../../fixtures/spacer-lp-2001-00.stl");
 const PICTURE: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.thumb.webp");
 const PRINTABLES: &str = "https://www.printables.com/model/482910-motorcycle-throttle-stop";
 
@@ -40,6 +44,12 @@ fn job(url: &str) -> JobRow {
 }
 
 async fn serve(stls: Value) -> String {
+    serve_versions(stls, &[STL]).await
+}
+
+/// The site, answering each download of a file with the next of `versions`, and the last for good.
+async fn serve_versions(stls: Value, versions: &'static [&'static [u8]]) -> String {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .expect("port");
@@ -72,7 +82,13 @@ async fn serve(stls: Value) -> String {
             }),
         )
         .route("/printables-media/{*path}", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], PICTURE) }))
-        .route("/files/{id}", get(|| async { STL }))
+        .route(
+            "/files/{id}",
+            get(move || {
+                let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move { versions[n.min(versions.len() - 1)] }
+            }),
+        )
         .route("/thingiverse/{*path}", get(|_: HeaderMap| async { (StatusCode::UNAUTHORIZED, "{}").into_response() }));
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -209,6 +225,61 @@ async fn a_printables_link_files_its_mesh_with_its_page_and_imports_again_as_a_r
     assert_eq!(again[2].0, "uploaded");
 }
 
+/// A re-import of changed bytes is the part's next revision, and lands beside the first file rather than over it
+/// (H2): the first revision keeps its file, so its download still answers.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_reimport_of_changed_bytes_keeps_the_first_revisions_file(pool: PgPool) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let base = serve_versions(
+        json!([{"id": "2080405", "name": "Go-Cruise.stl", "fileSize": STL.len()}]),
+        &[STL, STL_V2],
+    )
+    .await;
+    let worker = handler(&pool, root.path(), &base);
+    assert_eq!(
+        worker.handle(&job(PRINTABLES)).await.expect("imports"),
+        Outcome::Ingested
+    );
+    assert_eq!(
+        worker
+            .handle(&job(PRINTABLES))
+            .await
+            .expect("imports again"),
+        Outcome::Revised
+    );
+
+    let path = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise";
+    let files: Vec<(String, bool, Option<i64>, String)> = sqlx::query_as(
+        "SELECT f.storage_path, f.on_disk, f.mtime_ns, f.blake3 FROM file f \
+         JOIN revision r ON r.id = f.revision_id JOIN part p ON p.id = r.part_id \
+         WHERE p.source_path = $1 ORDER BY r.created_at",
+    )
+    .bind(format!("{path}.stl"))
+    .fetch_all(&pool)
+    .await
+    .expect("both revisions' files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].0, format!("imports/{path}.stl"));
+    assert_eq!(files[1].0, format!("imports/{path} (2).stl"));
+    let inbox = root.path().join("inbox");
+    for ((at, on_disk, mtime_ns, hash), bytes) in files.iter().zip([STL, STL_V2]) {
+        assert!(on_disk, "{at} is still where its row says");
+        let there = std::fs::read(inbox.join(at)).expect("on disk");
+        assert_eq!(there, bytes, "{at} holds its own revision's bytes");
+        assert_eq!(blake3::hash(&there).to_hex().as_str(), hash);
+        // The stat a download compares is the one recorded, so the first revision still downloads.
+        let modified = std::fs::metadata(inbox.join(at))
+            .expect("stat")
+            .modified()
+            .expect("mtime");
+        let ns = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_nanos() as i64;
+        assert_eq!(*mtime_ns, Some(ns));
+    }
+}
+
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn a_model_with_no_mesh_or_a_site_with_no_key_is_refused_with_what_to_do(pool: PgPool) {
     let root = tempfile::tempdir().expect("temp dir");
@@ -273,4 +344,149 @@ async fn a_model_with_no_mesh_or_a_site_with_no_key_is_refused_with_what_to_do(p
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// A library that holds the whole models folder, where the inbox is too (A2's default), scans the owner's own
+/// `imports/` (A38). An imported model's files there — the current one, and since H2 the earlier revisions' beside it —
+/// are the imported part's, not parts of their own.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPool) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let base = serve_versions(
+        json!([{"id": "2080405", "name": "Go-Cruise.stl", "fileSize": STL.len()}]),
+        &[STL, STL_V2],
+    )
+    .await;
+    let models = root.path().join("models");
+    let worker = WorkerHandler {
+        db: pool.clone(),
+        ingest_dir: models.clone(),
+        inbox_dir: models,
+        blob_root: root.path().to_path_buf(),
+        pause: None,
+        sites: Sites::local(&base),
+    };
+    lapidary_db::PgSources(pool.clone())
+        .add(seeded(), "", "folder", None, false)
+        .await
+        .expect("the whole folder");
+    // Somebody's, so their own `imports/ayse/` is theirs to scan.
+    let owner = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO app_user (id, username, display_name, password_hash) VALUES ($1, 'ayse', 'Ayşe Kaya', 'x')",
+    )
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .expect("Ayşe");
+    sqlx::query("UPDATE library SET owner_id = $1 WHERE id = $2")
+        .bind(owner)
+        .bind(seeded().as_uuid())
+        .execute(&pool)
+        .await
+        .expect("hers");
+    let parts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM part")
+            .fetch_one(&pool)
+            .await
+            .expect("counts")
+    };
+    let scan = || async {
+        let batch = BatchId::new();
+        let walk = JobRow {
+            id: JobId::new(),
+            batch_id: batch,
+            library_id: seeded(),
+            kind: lapidary_core::JobPayload::SCAN_DIRECTORY.to_owned(),
+            payload: lapidary_core::JobPayload::ScanDirectory.to_json(),
+            attempts: 1,
+            max_attempts: 3,
+        };
+        worker.handle(&walk).await.expect("walks");
+        let queued: Vec<(String, Value)> = sqlx::query_as(
+            "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind IN ('ingest_file', 'ingest_inbox')",
+        )
+        .bind(batch.as_uuid())
+        .fetch_all(&pool)
+        .await
+        .expect("queued");
+        for (kind, payload) in queued {
+            let job = JobRow {
+                id: JobId::new(),
+                batch_id: batch,
+                library_id: seeded(),
+                kind,
+                payload,
+                attempts: 1,
+                max_attempts: 3,
+            };
+            worker.handle(&job).await.expect("files or skips");
+        }
+    };
+
+    // A model the owner put in their imports folder by hand is theirs to scan, which is what proves the walk reaches it.
+    let by_hand = root
+        .path()
+        .join("models/imports/ayse/by-hand/spacer-lp-2001-00.stl");
+    std::fs::create_dir_all(by_hand.parent().expect("a folder")).expect("makes it");
+    std::fs::write(&by_hand, STL_V2).expect("writes it");
+
+    worker.handle(&job(PRINTABLES)).await.expect("imports");
+    scan().await;
+    assert_eq!(
+        parts().await,
+        2,
+        "the hand-placed file, and the imported file as the imported part"
+    );
+    worker
+        .handle(&job(PRINTABLES))
+        .await
+        .expect("imports again");
+    scan().await;
+    assert_eq!(
+        parts().await,
+        2,
+        "and its earlier revision's file is still the imported part's"
+    );
+
+    // A part a scan filed at the import's own path before H2, as a second part, still follows that file.
+    let imported = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise.stl";
+    let in_inbox = "imports/ayse/printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise (2).stl";
+    assert_eq!(
+        worker
+            .ingest_one(seeded(), in_inbox)
+            .await
+            .expect("filed as before H2"),
+        Outcome::Ingested
+    );
+    // The owner saves over the current file: the imported part's next revision, and the older part's too.
+    std::fs::write(root.path().join("models").join(in_inbox), CUBE).expect("saved over");
+    scan().await;
+    assert_eq!(parts().await, 3, "no part of its own");
+    let history = |source_path: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i64, String)>(
+                "SELECT (SELECT count(*) FROM revision WHERE part_id = p.id), \
+                        (SELECT f.blake3 FROM file f JOIN revision r ON r.id = f.revision_id \
+                          WHERE r.part_id = p.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) \
+                 FROM part p WHERE p.source_path = $1",
+            )
+            .bind(source_path)
+            .fetch_one(&pool)
+            .await
+            .expect("the part")
+        }
+    };
+    let cube = blake3::hash(CUBE).to_hex().to_string();
+    assert_eq!(
+        history(imported).await,
+        (3, cube.clone()),
+        "the imported part follows its file"
+    );
+    assert_eq!(
+        history(in_inbox).await,
+        (2, cube),
+        "and so does the part filed at its path"
+    );
 }

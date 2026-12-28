@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements};
 use lapidary_db::{IngestRequest, PgIngest, StoredBlobRow};
 use lapidary_storage::DerivativeStore;
@@ -224,20 +224,17 @@ async fn an_earlier_revisions_export_is_still_served_once_a_newer_one_is_current
         .await
         .expect("revision 2");
     file_export(&pool, part, &newer).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, _, body) = get(app, &earlier.to_hex()).await;
     assert_eq!(status, StatusCode::OK);
@@ -248,20 +245,17 @@ async fn an_earlier_revisions_export_is_still_served_once_a_newer_one_is_current
 async fn a_referenced_blob_is_served_with_immutable_caching_and_an_etag(pool: sqlx::PgPool) {
     let root = tempfile::tempdir().expect("temp dir");
     let hash = seed_reachable_export(&pool, root.path()).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, headers, body) = get(app, &hash.to_hex()).await;
     assert_eq!(status, StatusCode::OK);
@@ -286,20 +280,17 @@ async fn a_blob_on_disk_that_no_derivative_references_is_not_found(pool: sqlx::P
     let stored = DerivativeStore::open(root.path())
         .put(b"bytes-nothing-references")
         .expect("stores");
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
 
     let (status, _, body) = get(app, &stored.hash.to_hex()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -329,8 +320,8 @@ async fn an_unknown_hash_is_not_found_with_the_same_body(pool: sqlx::PgPool) {
     };
 
     let (unreferenced_status, _, unreferenced_body) =
-        get(router(state.clone(), Role::Api), &present.hash.to_hex()).await;
-    let (unknown_status, _, unknown_body) = get(router(state, Role::Api), &absent.to_hex()).await;
+        get(router(state.clone()), &present.hash.to_hex()).await;
+    let (unknown_status, _, unknown_body) = get(router(state), &absent.to_hex()).await;
 
     // The point of the pair: a caller must not be able to tell "these bytes exist but you
     // may not have them" from "these bytes do not exist". Any difference -- status, body,
@@ -341,50 +332,21 @@ async fn an_unknown_hash_is_not_found_with_the_same_body(pool: sqlx::PgPool) {
 }
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_does_not_serve_blobs(pool: sqlx::PgPool) {
-    let root = tempfile::tempdir().expect("temp dir");
-    let hash = seed_reachable_export(&pool, root.path()).await;
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Worker,
-    );
-
-    // Reachable, on disk, and still not served: the worker has no business handing bytes
-    // to anyone. Both images run this one binary, so a route mounted unconditionally is
-    // a route the worker serves.
-    let (status, _, _) = get(app, &hash.to_hex()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn serving_a_blob_records_when_it_was_last_read(pool: sqlx::PgPool) {
     let touches = lapidary_db::Touches::default();
     let root = tempfile::tempdir().expect("temp dir");
     let hash = seed_reachable_export(&pool, root.path()).await;
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: root.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: touches.clone(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: root.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: touches.clone(),
+    });
 
     assert_eq!(
         last_read_us(&touches, &pool, &hash).await,
@@ -429,11 +391,11 @@ async fn reading_a_blob_again_the_same_day_does_not_write_it_again(pool: sqlx::P
         touches: touches.clone(),
     };
 
-    let (first_status, _, _) = get(router(state.clone(), Role::Api), &hash.to_hex()).await;
+    let (first_status, _, _) = get(router(state.clone()), &hash.to_hex()).await;
     let first = last_read_us(&touches, &pool, &hash)
         .await
         .expect("the first read recorded a timestamp");
-    let (second_status, _, _) = get(router(state, Role::Api), &hash.to_hex()).await;
+    let (second_status, _, _) = get(router(state), &hash.to_hex()).await;
     let second = last_read_us(&touches, &pool, &hash)
         .await
         .expect("still recorded");
@@ -464,11 +426,11 @@ async fn a_blob_that_is_not_served_is_not_recorded_as_read(pool: sqlx::PgPool) {
     };
 
     // Refused after the reachability check, when the bytes turn out not to be there.
-    let (missing, _, _) = get(router(state.clone(), Role::Api), &hash.to_hex()).await;
+    let (missing, _, _) = get(router(state.clone()), &hash.to_hex()).await;
     // Refused at the reachability check itself: a real blob row, and no derivative names
     // it. This is the request that pins the touch *after* the gate rather than before --
     // if it moved, guessing any stored hash would be enough to keep bytes looking warm.
-    let (unreachable, _, _) = get(router(state, Role::Api), &source_hash().to_hex()).await;
+    let (unreachable, _, _) = get(router(state), &source_hash().to_hex()).await;
 
     assert_eq!(missing, StatusCode::NOT_FOUND);
     assert_eq!(unreachable, StatusCode::NOT_FOUND);
@@ -513,7 +475,7 @@ async fn a_head_request_warms_last_accessed_at_the_way_a_get_does(pool: sqlx::Pg
     };
     assert_eq!(last_read_us(&touches, &pool, &hash).await, None);
 
-    let response = router(state, Role::Api)
+    let response = router(state)
         .oneshot(
             Request::builder()
                 .method("HEAD")
@@ -568,7 +530,7 @@ async fn a_missing_export_is_queued_for_rebuilding_and_says_so(pool: sqlx::PgPoo
     };
 
     for _ in 0..2 {
-        let (status, _, body) = get(router(state.clone(), Role::Api), &hash.to_hex()).await;
+        let (status, _, body) = get(router(state.clone()), &hash.to_hex()).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let json: serde_json::Value = serde_json::from_slice(&body).expect("a JSON body");
         assert!(
@@ -644,7 +606,7 @@ async fn a_missing_rung_is_not_promised_a_rebuild_and_queues_nothing(pool: sqlx:
         touches: Default::default(),
     };
 
-    let (status, _, body) = get(router(state.clone(), Role::Api), &rung.hash.to_hex()).await;
+    let (status, _, body) = get(router(state.clone()), &rung.hash.to_hex()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let json: serde_json::Value = serde_json::from_slice(&body).expect("a JSON body");
     let message = json["message"].as_str().expect("a sentence");
@@ -667,7 +629,7 @@ async fn a_missing_rung_is_not_promised_a_rebuild_and_queues_nothing(pool: sqlx:
 
     // The export beside it, same part, is rebuildable — so this is a discrimination assertion
     // and not merely the absence of a feature.
-    let (status, _, body) = get(router(state, Role::Api), &hash.to_hex()).await;
+    let (status, _, body) = get(router(state), &hash.to_hex()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(
         message_of(&body).contains("being rebuilt"),

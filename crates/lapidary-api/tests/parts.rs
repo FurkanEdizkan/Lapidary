@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{BlobHash, LibraryId, MeshMeasurements};
 use lapidary_db::{IngestRequest, PgIngest, StoredBlobRow};
 use tower::ServiceExt;
@@ -75,20 +75,17 @@ async fn get_page(
     library: &str,
     query: &str,
 ) -> (StatusCode, serde_json::Value) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let uri = if query.is_empty() {
         format!("/api/libraries/{library}/parts")
     } else {
@@ -387,25 +384,18 @@ async fn a_corrupt_rows_own_error_text_reaches_the_client_verbatim(pool: sqlx::P
 /// A body that is not JSON decodes as `Value::Null` rather than panicking, which is what
 /// separates a route this router never mounted (axum's own empty 404) from a mounted one
 /// answering 404 with this crate's message.
-async fn get_storage(
-    pool: sqlx::PgPool,
-    role: Role,
-    library: &str,
-) -> (StatusCode, serde_json::Value) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        role,
-    );
+async fn get_storage(pool: sqlx::PgPool, library: &str) -> (StatusCode, serde_json::Value) {
+    let app = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let response = app
         .oneshot(
             Request::builder()
@@ -501,7 +491,7 @@ async fn the_storage_route_reports_both_totals_and_the_ratio_between_them(pool: 
     )
     .await;
 
-    let (status, json) = get_storage(pool, Role::Api, SEEDED_LIBRARY).await;
+    let (status, json) = get_storage(pool, SEEDED_LIBRARY).await;
     assert_eq!(status, StatusCode::OK);
     let source = json["sourceBytes"].as_u64().expect("a JSON number");
     let derivative = json["derivativeBytes"].as_u64().expect("a JSON number");
@@ -532,7 +522,7 @@ async fn storage_for_a_library_that_does_not_exist_is_a_404_not_a_row_of_zeroes(
     pool: sqlx::PgPool,
 ) {
     let absent = LibraryId::new().to_string();
-    let (status, json) = get_storage(pool, Role::Api, &absent).await;
+    let (status, json) = get_storage(pool, &absent).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let message = json["message"].as_str().expect("a JSON message");
     assert!(
@@ -714,20 +704,6 @@ async fn a_folder_id_that_is_not_an_id_is_a_400_that_says_what_one_is(pool: sqlx
     );
 }
 
-#[sqlx::test(migrations = "../lapidary-db/migrations")]
-async fn the_worker_role_does_not_serve_the_storage_route(pool: sqlx::PgPool) {
-    // The seeded id, which works under `Role::Api` — a 404 for a nonexistent library
-    // would prove nothing, since a mounted handler answers 404 for one too. The empty
-    // body is what says axum answered rather than this crate.
-    let (status, json) = get_storage(pool, Role::Worker, SEEDED_LIBRARY).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        json,
-        serde_json::Value::Null,
-        "the storage route is mounted on the worker, which no browser can reach"
-    );
-}
-
 /// GETs `/api/storage` through an api router whose store is `root` and whose deployment
 /// claims `host` as the host path.
 async fn get_instance_storage(
@@ -736,20 +712,17 @@ async fn get_instance_storage(
     host: Option<&str>,
     query: &str,
 ) -> (StatusCode, serde_json::Value) {
-    let app = router(
-        AppState {
-            db: pool,
-            blob_root: root,
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: host.map(str::to_owned),
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool,
+        blob_root: root,
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: host.map(str::to_owned),
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let response = app
         .oneshot(
             Request::builder()
@@ -937,20 +910,17 @@ async fn a_query_composes_with_paging(pool: sqlx::PgPool) {
 
 /// `PUT /api/parts/{id}/part-number` with `body`, answering its status.
 async fn put_part_number(pool: sqlx::PgPool, part: &str, body: serde_json::Value) -> StatusCode {
-    router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(
         Request::builder()
             .method("PUT")
@@ -1051,20 +1021,17 @@ async fn seed_format(pool: &sqlx::PgPool, seed: u8, name: &str, format: &str) {
 }
 
 async fn get_uri(pool: sqlx::PgPool, uri: &str) -> (StatusCode, serde_json::Value) {
-    let response = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    let response = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(
         Request::builder()
             .uri(uri)
@@ -1254,20 +1221,17 @@ async fn tags_request(
         .header("content-type", "application/json")
         .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
         .expect("request builds");
-    let response = router(
-        AppState {
-            db: pool,
-            blob_root: blob_root(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    let response = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
     .oneshot(request)
     .await
     .expect("router responds");
@@ -1545,20 +1509,17 @@ async fn freeing_cache_space_quarantines_old_exports_and_the_part_asks_for_them_
         "the export only: a source file is never cache"
     );
 
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            blob_root: store.path().to_path_buf(),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    );
+    let app = router(AppState {
+        db: pool.clone(),
+        blob_root: store.path().to_path_buf(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    });
     let post = |uri: String| {
         Request::builder()
             .method("POST")

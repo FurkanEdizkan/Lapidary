@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 mod common;
 use common::router;
-use lapidary_api::{AppState, Role};
+use lapidary_api::AppState;
 use lapidary_core::{
     BlobHash, FileRoot, FolderId, LibraryId, MeshMeasurements, PartId, RevisionOrigin,
 };
@@ -103,20 +103,17 @@ async fn seed_model(
 }
 
 fn app(pool: sqlx::PgPool, folders: &std::path::Path) -> axum::Router {
-    router(
-        AppState {
-            db: pool,
-            blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
-            upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
-            host_storage_root: None,
-            ingest_dir: folders.to_path_buf(),
-            inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
-            host_ingest_root: None,
-            host_inbox_root: None,
-            touches: Default::default(),
-        },
-        Role::Api,
-    )
+    router(AppState {
+        db: pool,
+        blob_root: std::path::PathBuf::from("/nonexistent-blob-root"),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: folders.to_path_buf(),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
 }
 
 /// `PATCH /api/parts/{id}` with the given target and acknowledgement.

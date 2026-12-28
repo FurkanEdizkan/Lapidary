@@ -580,6 +580,7 @@ impl PgBlobs {
              WHERE b.quarantined_at < now() - make_interval(secs => $1) \
                AND NOT EXISTS (SELECT 1 FROM file f WHERE f.blake3 = b.blake3) \
                AND NOT EXISTS (SELECT 1 FROM derivative d WHERE d.blake3 = b.blake3) \
+               AND NOT EXISTS (SELECT 1 FROM part_image i WHERE i.blake3 = b.blake3) \
              RETURNING b.blake3, b.stored_bytes",
         )
         .bind(older_than.as_secs_f64())
@@ -610,7 +611,8 @@ impl PgBlobs {
             "WITH counts AS ( \
                  SELECT b.blake3, \
                         (SELECT count(*) FROM file f WHERE f.blake3 = b.blake3) \
-                      + (SELECT count(*) FROM derivative d WHERE d.blake3 = b.blake3) AS actual \
+                      + (SELECT count(*) FROM derivative d WHERE d.blake3 = b.blake3) \
+                      + (SELECT count(*) FROM part_image i WHERE i.blake3 = b.blake3) AS actual \
                  FROM blob b WHERE b.quarantined_at IS NOT NULL \
              ) \
              UPDATE blob b SET quarantined_at = NULL, ref_count = c.actual \
@@ -948,7 +950,8 @@ async fn recount(
         "WITH counts AS ( \
              SELECT h AS blake3, \
                     (SELECT count(*) FROM file f WHERE f.blake3 = h) \
-                  + (SELECT count(*) FROM derivative d WHERE d.blake3 = h) AS actual \
+                  + (SELECT count(*) FROM derivative d WHERE d.blake3 = h) \
+                  + (SELECT count(*) FROM part_image i WHERE i.blake3 = h) AS actual \
              FROM unnest($1::text[]) AS h \
          ) \
          UPDATE blob b SET \
@@ -983,8 +986,8 @@ async fn recount(
 /// written. Both are how the old purge handed a part's own file to the reaper, which unlinks
 /// it; delete never removes the owner's model file, so it never starts that clock. The cost is
 /// a `blob.ref_count` that stays above the true count for those bytes, which only ever errs
-/// towards keeping them. Gallery images (`part_image.blake3`) are not recounted either, as
-/// before: `recount` has never counted them.
+/// towards keeping them. Gallery images (`part_image.blake3`) are not recounted here either;
+/// `recount` and the reaper count them as references (H2), so a picture's blob is never taken.
 ///
 /// **Answers the files nobody points at any more** (A2): each model file of these parts that is
 /// still on disk under the models folder and that no other part's row — in any library — names. Those
