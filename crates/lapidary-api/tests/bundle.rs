@@ -201,6 +201,12 @@ async fn a_bundle_holds_every_revision_byte_identical_with_a_manifest_that_names
         .expect("a source");
     revise(&pool, root, flange, &second).await;
     let vee_block = filed(&pool, root, "Vee block, LP-3072-02", VEE, VEE_STORED, &vee).await;
+    // Who made the flange travels in the manifest (C1); the vee block, with nobody recorded, says nothing.
+    common::ensure_session(&pool).await;
+    lapidary_db::PgCreators(pool.clone())
+        .set_name(flange, Some("Fotis Mint"))
+        .await
+        .expect("a creator");
 
     let planned = plan(pool.clone(), root, serde_json::json!([flange, vee_block])).await;
     assert_eq!(planned.status(), StatusCode::OK);
@@ -274,6 +280,8 @@ async fn a_bundle_holds_every_revision_byte_identical_with_a_manifest_that_names
     let part = &manifest["parts"][0];
     assert_eq!(part["sourcePath"], FLANGE);
     assert_eq!(part["sources"][0]["license"], "CC-BY-4.0");
+    assert_eq!(part["creator"], "Fotis Mint");
+    assert!(manifest["parts"][1].get("creator").is_none(), "{manifest}");
     assert_eq!(part["revisions"][0]["revLabel"], "1");
     assert_eq!(part["revisions"][0]["path"], earlier);
     assert!(part["revisions"][0]["parentLabel"].is_null());

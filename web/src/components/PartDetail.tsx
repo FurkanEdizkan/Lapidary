@@ -1,7 +1,7 @@
 import type { FileRoot } from '../bindings/FileRoot'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   addPartSource,
   blobUrl,
@@ -20,10 +20,13 @@ import {
   reorderPartImages,
   setImageFraming,
   setPartMaterials,
+  setCreator,
   setPartNumber,
   setPartTags,
   unsetPartMaterials,
   uploadPartImage,
+  type CreatorWritten,
+  type FieldWritten,
 } from '../lib/api'
 import { homeLibrary } from '../lib/session'
 import { strings } from '../lib/strings'
@@ -800,14 +803,34 @@ function FieldValue({
 }
 
 /**
- * The part number, for its owner to type (A43). Saved on Enter or leaving the field, as a field's value is; a blank
- * clears it, as the route does.
+ * One line of text the owner types about a part: its number (A43) or its creator (C1). Saved on Enter or leaving the
+ * field, as a field's value is; a blank clears it, as both routes do.
  */
-function PartNumber({ part }: { part: PartDetailData }) {
+function TypedLine({
+  part,
+  stored,
+  label,
+  placeholder,
+  maxLength,
+  failed,
+  save: write,
+  autoFocus = false,
+  tabular = false,
+}: {
+  part: PartDetailData
+  stored: string
+  label: string
+  placeholder: string
+  maxLength: number
+  failed: string
+  /** A creator's write answers with the name as kept, which the field then shows (C1). */
+  save: (next: string | null) => Promise<FieldWritten | CreatorWritten>
+  autoFocus?: boolean
+  tabular?: boolean
+}) {
   const queryClient = useQueryClient()
-  const stored = part.partNumber ?? ''
   const [draft, setDraft] = useState(stored)
-  // A number read back changed replaces the draft, as `FieldValue`'s does, without remounting the input.
+  // A value read back changed replaces the draft, as `FieldValue`'s does, without remounting the input.
   const [seen, setSeen] = useState(stored)
   if (seen !== stored) {
     setSeen(stored)
@@ -815,14 +838,17 @@ function PartNumber({ part }: { part: PartDetailData }) {
   }
   const [refusal, setRefusal] = useState<string | null>(null)
   const save = useMutation({
-    mutationFn: (next: string | null) => setPartNumber(part.id, next),
+    mutationFn: write,
     onMutate: () => setRefusal(null),
     onSuccess: (result) => {
       if (result.kind === 'refused') {
         setRefusal(result.message)
         return
       }
-      // The card shows the number too, and search ranks it first.
+      // Another spelling of a creator the owner already has is that creator, kept as first spelt: the field shows it
+      // now, because a part that reads back unchanged would never replace the draft.
+      if ('kept' in result) setDraft(result.kept ?? '')
+      // The card and search read these too; the part reads back with what was kept.
       void queryClient.invalidateQueries({ queryKey: ['part', part.id] })
       void queryClient.invalidateQueries({ queryKey: ['parts'] })
     },
@@ -833,33 +859,76 @@ function PartNumber({ part }: { part: PartDetailData }) {
     if (trimmed === stored) return
     save.mutate(trimmed === '' ? null : trimmed)
   }
-  const id = `part-number-${part.id}`
+  const id = useId()
   return (
     <div className="mt-1.5 flex max-w-sm flex-col gap-1 text-sm">
       <div className="flex items-baseline gap-3">
         <label htmlFor={id} className="flex-none text-[var(--color-muted)]">
-          {strings.detail.partNumber}
+          {label}
         </label>
         <input
           id={id}
           value={draft}
-          maxLength={100}
+          maxLength={maxLength}
           disabled={save.isPending}
-          placeholder={strings.detail.partNumberNone}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === 'Enter') commit()
           }}
-          className="tabular w-full min-w-0 rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-surface)] px-2 py-1 text-sm focus:border-[var(--color-accent)]"
+          className={`${tabular ? 'tabular ' : ''}w-full min-w-0 rounded-[var(--radius-ctl)] border border-[var(--color-edge)] bg-[var(--color-surface)] px-2 py-1 text-sm focus:border-[var(--color-accent)]`}
         />
       </div>
       {refusal === null && !save.isError ? null : (
         <p role="alert" className="text-xs text-[var(--color-muted)]">
-          {refusal ?? strings.detail.partNumberFailed}
+          {refusal ?? failed}
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * Who made the part (C1). Its owner sees "Creator not recorded" with an Add until there is one, then the name to
+ * change; anyone else reads the owner's name for it. Never required: a part with none is shown, not held back.
+ */
+function Creator({ part, recordable, page }: { part: PartDetailData; recordable: boolean; page: boolean }) {
+  const [adding, setAdding] = useState(false)
+  const stored = part.creator ?? ''
+  const quiet = page ? 'mt-1.5 text-sm text-[var(--color-dim)]' : 'mt-1 text-sm text-[var(--color-muted)]'
+  if (recordable && (stored !== '' || adding)) {
+    return (
+      <TypedLine
+        part={part}
+        stored={stored}
+        label={strings.creator.label}
+        placeholder={strings.creator.placeholder}
+        maxLength={120}
+        failed={strings.creator.failed}
+        save={(next) => setCreator(part.id, next)}
+        autoFocus={adding}
+      />
+    )
+  }
+  return (
+    <p className={quiet}>
+      {stored === '' ? strings.creator.notRecorded : `${strings.creator.label}: ${stored}`}
+      {recordable ? (
+        <>
+          {' '}
+          <button
+            type="button"
+            aria-label={strings.creator.addLabel}
+            onClick={() => setAdding(true)}
+            className="underline underline-offset-2"
+          >
+            {strings.creator.add}
+          </button>
+        </>
+      ) : null}
+    </p>
   )
 }
 
@@ -1119,10 +1188,21 @@ export function Detail({
         </h2>
       )}
       {recordable ? (
-        <PartNumber key={part.id} part={part} />
+        <TypedLine
+          key={part.id}
+          part={part}
+          stored={part.partNumber ?? ''}
+          label={strings.detail.partNumber}
+          placeholder={strings.detail.partNumberNone}
+          maxLength={100}
+          failed={strings.detail.partNumberFailed}
+          save={(next) => setPartNumber(part.id, next)}
+          tabular
+        />
       ) : part.partNumber === null ? null : (
         <p className={page ? 'tabular mt-1.5 text-sm text-[var(--color-dim)]' : 'mt-1 text-sm text-[var(--color-muted)]'}>{part.partNumber}</p>
       )}
+      <Creator key={`creator-${part.id}`} part={part} recordable={recordable} page={page} />
     </>
   )
   const tools = (

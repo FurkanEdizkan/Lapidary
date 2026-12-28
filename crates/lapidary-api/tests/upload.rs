@@ -647,3 +647,40 @@ async fn committing_many_files_places_each_and_queues_every_file(pool: sqlx::PgP
         .expect("the original")
     );
 }
+
+/// C1: "Who made these?" rides on the commit to every file's job, trimmed; a blank one is no creator, and an old
+/// client that sends none still commits.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_commits_creator_rides_on_every_files_job(pool: sqlx::PgPool) {
+    let server = server(pool.clone());
+    let hash = server.upload(BRACKET).await;
+    let (status, json) = server
+        .post(
+            &format!("/api/libraries/{SEEDED_LIBRARY}/uploads/commit"),
+            serde_json::json!({
+                "files": [{ "path": "brackets/LP-1042-03.stl", "blake3": hash.to_hex() }],
+                "creator": "  Fotis Mint "
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{json}");
+    let again = server.upload(&[BRACKET, b"\n"].concat()).await;
+    let (status, json) = server
+        .post(
+            &format!("/api/libraries/{SEEDED_LIBRARY}/uploads/commit"),
+            serde_json::json!({
+                "files": [{ "path": "brackets/LP-1042-04.stl", "blake3": again.to_hex() }],
+                "creator": "   "
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{json}");
+    let creators: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT payload ->> 'creator' FROM job WHERE library_id = $1 ORDER BY payload ->> 'path'",
+    )
+    .bind(library().as_uuid())
+    .fetch_all(&pool)
+    .await
+    .expect("query");
+    assert_eq!(creators, [Some("Fotis Mint".to_owned()), None]);
+}

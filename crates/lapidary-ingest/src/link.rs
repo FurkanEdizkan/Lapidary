@@ -19,7 +19,7 @@
 use crate::handler::WorkerHandler;
 use lapidary_core::slug::slugify;
 use lapidary_core::{LibraryId, Outcome, is_model_file, source_format};
-use lapidary_db::{NewPartSource, PgParts, PgRevisions, PgSiteKeys};
+use lapidary_db::{NewPartSource, PgCreators, PgParts, PgRevisions, PgSiteKeys};
 use lapidary_jobs::HandlerError;
 use lapidary_sites::{Site, SiteError, identify};
 use lapidary_storage::InboxWriter;
@@ -238,8 +238,9 @@ impl WorkerHandler {
         Ok(outcome)
     }
 
-    /// The source row and the tags, each only where the part lacks it, and the page's pictures it lacks. Warn-only: the
-    /// part is filed, and what the page adds is not a reason to fail it.
+    /// The creator, the source row and the tags, each only where the part lacks it, and the page's pictures it lacks.
+    /// Warn-only: the part is filed, and what the page adds is not a reason to fail it. Link import and Fetch details
+    /// both come through here, so the page's creator is recorded in this one place (C1).
     async fn describe_from_page(
         &self,
         library: LibraryId,
@@ -259,6 +260,13 @@ impl WorkerHandler {
                 return;
             }
         };
+        if let Some(creator) = model.creator.as_deref()
+            && let Err(error) = PgCreators(self.db.clone())
+                .fill_at(library, source_path, creator)
+                .await
+        {
+            tracing::warn!(source_path, %error, "could not record the page's creator");
+        }
         let parts = PgParts(self.db.clone());
         let description: Option<String> = model
             .description

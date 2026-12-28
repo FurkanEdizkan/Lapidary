@@ -58,6 +58,10 @@ uuid_newtype!(
     "Identifies a person with an account on this install (A1)."
 );
 uuid_newtype!(PartId, "Identifies a part across all of its revisions.");
+uuid_newtype!(
+    CreatorId,
+    "Identifies who made a model, one per person per name (C1)."
+);
 uuid_newtype!(RevisionId, "Identifies one immutable revision of a part.");
 uuid_newtype!(JobId, "Identifies one unit of queued work.");
 uuid_newtype!(

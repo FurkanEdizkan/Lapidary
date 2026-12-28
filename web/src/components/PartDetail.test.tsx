@@ -35,6 +35,7 @@ const BRACKET: PartDetail = {
   revLabel: '1',
   name: 'angle-bracket-60x60x40-lp-9004-00',
   partNumber: null,
+  creator: null,
   tags: [],
   materials: [],
   materialsTyped: false,
@@ -565,6 +566,71 @@ test('adding a picture refreshes the grid as well as the gallery', async () => {
       expect.arrayContaining([['part-images', BRACKET.id], ['parts']]),
     ),
   )
+  vi.unstubAllGlobals()
+})
+
+/**
+ * C1: the owner sees "Creator not recorded" with an Add, which opens the field; the name is sent, and the part reads
+ * back with the creator's kept spelling. Anybody else reads it, or reads that it is not recorded.
+ */
+test('the owner adds a creator from "not recorded"; anybody else only reads it', async () => {
+  const puts: [string, unknown][] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push([url, JSON.parse(String(init.body))])
+        return { ok: true, status: 200, json: async () => ({ name: 'Loot Studios' }) }
+      }
+      return { ok: true, status: 200, json: async () => [] }
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={BRACKET} recordable />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
+  expect(screen.queryByLabelText(strings.creator.label)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: strings.creator.addLabel }))
+  const field = screen.getByLabelText(strings.creator.label) as HTMLInputElement
+  fireEvent.change(field, { target: { value: ' loot studios ' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() => expect(puts).toEqual([[`/api/parts/${BRACKET.id}/creator`, { name: 'loot studios' }]]))
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, creator: 'Loot Studios' }} recordable />
+    </QueryClientProvider>,
+  )
+  const kept = (await screen.findByLabelText(strings.creator.label)) as HTMLInputElement
+  expect(kept.value).toBe('Loot Studios')
+  // Respelt, it is the same creator: the field shows the kept name, and leaving it sends nothing more.
+  fireEvent.change(kept, { target: { value: 'LOOT  studios' } })
+  fireEvent.keyDown(kept, { key: 'Enter' })
+  await waitFor(() => expect(kept.value).toBe('Loot Studios'))
+  fireEvent.blur(kept)
+  expect(puts).toHaveLength(2)
+
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false, creator: 'Loot Studios' }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(`${strings.creator.label}: Loot Studios`)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: strings.creator.addLabel })).toBeNull()
+  cleanup()
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...BRACKET, yours: false }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: strings.creator.addLabel })).toBeNull()
+  cleanup()
   vi.unstubAllGlobals()
 })
 

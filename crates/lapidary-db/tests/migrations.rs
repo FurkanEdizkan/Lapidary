@@ -1491,3 +1491,126 @@ async fn index_in_place_marks_every_old_file_as_the_stores_and_fails_the_retired
         .await
         .expect_err("a root this build does not write is refused by the schema");
 }
+
+/// `0071` (C1): the link imports already filed get their creator from their path, one creator per person per name, and
+/// nothing else does: not `unknown`, not a scanned folder that happens to be called `printables/`, not a part whose
+/// site row came from Fetch details, and not a part with no owner.
+#[sqlx::test(migrations = false)]
+async fn creators_are_backfilled_from_link_imports_paths_and_only_theirs(pool: PgPool) {
+    let migrator = sqlx::migrate!("./migrations");
+    migrator
+        .run_to(70, &pool)
+        .await
+        .expect("migrations up to 0070 apply");
+    let library = Uuid::parse_str(SEEDED_LIBRARY).expect("seeded library id parses");
+    let ayse = Uuid::now_v7();
+    sqlx::query("INSERT INTO app_user (id, username, password_hash) VALUES ($1, 'ayse', 'x')")
+        .bind(ayse)
+        .execute(&pool)
+        .await
+        .expect("an account");
+    sqlx::query("UPDATE library SET owner_id = $1 WHERE id = $2")
+        .bind(ayse)
+        .bind(library)
+        .execute(&pool)
+        .await
+        .expect("she owns the library");
+    let part = async |path: &str, vendor: Option<&str>, owned: bool| {
+        let id = Uuid::now_v7();
+        let name = path.rsplit('/').next().expect("a file name");
+        sqlx::query(
+            "INSERT INTO part (id, library_id, name, source_path, owner_id) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(library)
+        .bind(name)
+        .bind(path)
+        .bind(owned.then_some(ayse))
+        .execute(&pool)
+        .await
+        .expect("a part");
+        if let Some(vendor) = vendor {
+            sqlx::query("INSERT INTO part_source (id, part_id, vendor) VALUES ($1, $2, $3)")
+                .bind(Uuid::now_v7())
+                .bind(id)
+                .bind(vendor)
+                .execute(&pool)
+                .await
+                .expect("a source");
+        }
+        id
+    };
+    let printables = part(
+        "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise.stl",
+        Some("Printables"),
+        true,
+    )
+    .await;
+    let mmf = part(
+        "myminifactory/3diocrity/Throttle Lock/throttle-lock.stl",
+        Some("MyMiniFactory"),
+        true,
+    )
+    .await;
+    let unknown = part(
+        "thingiverse/unknown/Cable Clip/cable-clip.stl",
+        Some("Thingiverse"),
+        true,
+    )
+    .await;
+    let scanned = part(
+        "printables/Shelf/Brackets/bracket-lp-1042-03.stl",
+        None,
+        true,
+    )
+    .await;
+    let described = part("brackets/bracket-lp-1042-03.stl", Some("Printables"), true).await;
+    let ownerless = part(
+        "printables/Fotis Mint/Warhammer Bases/base-32mm.stl",
+        Some("Printables"),
+        false,
+    )
+    .await;
+
+    migrator.run(&pool).await.expect("0071 applies");
+
+    let creators: Vec<(Uuid, String)> = sqlx::query_as("SELECT owner_id, name FROM creator")
+        .fetch_all(&pool)
+        .await
+        .expect("creators");
+    assert_eq!(
+        creators.len(),
+        1,
+        "one creator from two sites: {creators:?}"
+    );
+    assert_eq!(creators[0].0, ayse);
+    assert_eq!(creators[0].1.to_lowercase(), "3diocrity");
+    let keys: Vec<String> = sqlx::query_scalar("SELECT key FROM creator_alias")
+        .fetch_all(&pool)
+        .await
+        .expect("aliases");
+    assert_eq!(keys, ["3diocrity"]);
+    let creator_of = async |id: Uuid| -> (Option<Uuid>, Option<String>) {
+        sqlx::query_as("SELECT creator_id, creator_name FROM part WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("the part")
+    };
+    let (a, a_name) = creator_of(printables).await;
+    let (b, b_name) = creator_of(mmf).await;
+    assert!(a.is_some() && a == b, "both imports name the one creator");
+    assert_eq!(a_name, Some(creators[0].1.clone()));
+    assert_eq!(a_name, b_name);
+    for nobody in [unknown, scanned, described, ownerless] {
+        assert_eq!(creator_of(nobody).await, (None, None));
+    }
+    // The creator is searchable: the vector was worked out after the backfill.
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM part WHERE search @@ plainto_tsquery('simple', '3diocrity') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("search");
+    assert_eq!(found, [printables, mmf]);
+}

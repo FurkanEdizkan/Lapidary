@@ -91,6 +91,30 @@ async fn only_revision(pool: &PgPool) -> RevisionId {
     RevisionId::from_uuid(id)
 }
 
+/// Make `ayse` and give her the seeded library: a creator belongs to whoever owns the parts (A3, C1).
+async fn own_seeded(pool: &PgPool) {
+    let owner = Uuid::now_v7();
+    sqlx::query("INSERT INTO app_user (id, username, password_hash) VALUES ($1, 'ayse', 'x')")
+        .bind(owner)
+        .execute(pool)
+        .await
+        .expect("an account");
+    sqlx::query("UPDATE library SET owner_id = $1 WHERE id = $2")
+        .bind(owner)
+        .bind(seeded().as_uuid())
+        .execute(pool)
+        .await
+        .expect("hers");
+}
+
+async fn creator_at(pool: &PgPool, source_path: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT creator_name FROM part WHERE source_path = $1")
+        .bind(source_path)
+        .fetch_one(pool)
+        .await
+        .expect("the part")
+}
+
 async fn part_count(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM part")
         .fetch_one(pool)
@@ -1253,7 +1277,7 @@ async fn an_export_derived_twice_is_one_blob_with_one_reference(pool: PgPool) {
 /// (A2): what every scan test here walks.
 async fn whole_folder(pool: &PgPool) {
     lapidary_db::PgSources(pool.clone())
-        .add(seeded(), "", "folder", None, false)
+        .add(seeded(), "", "folder", None, false, None)
         .await
         .expect("the whole folder, added");
 }
@@ -1992,6 +2016,7 @@ fn inbox_job(path: &str, source_path: &str) -> JobRow {
     let payload = JobPayload::IngestInbox {
         path: path.to_owned(),
         source_path: source_path.to_owned(),
+        creator: None,
     };
     JobRow {
         id: JobId::new(),
@@ -2716,6 +2741,7 @@ fn hash_hex(bytes: &[u8]) -> String {
 #[derive(Default, Clone)]
 struct PartMeta {
     part_number: Option<String>,
+    creator: Option<String>,
     tags: Vec<String>,
     sources: Vec<lapidary_targets::bundle::ManifestSource>,
 }
@@ -2757,6 +2783,7 @@ fn bundle_describing(parts: &[(&str, &[&[u8]], PartMeta)]) -> Vec<u8> {
         manifest_parts.push(ManifestPart {
             name: (*source_path).to_owned(),
             part_number: meta.part_number.clone(),
+            creator: meta.creator.clone(),
             source_path: (*source_path).to_owned(),
             tags: meta.tags.clone(),
             sources: meta.sources.clone(),
@@ -2946,6 +2973,7 @@ async fn a_two_revision_bundle_leaves_two_files(pool: PgPool) {
 /// part has to arrive with when it came from somebody else's library.
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn an_imported_part_arrives_with_its_number_tags_and_source_licence(pool: PgPool) {
+    own_seeded(&pool).await;
     let ingest_dir = tempfile::tempdir().expect("temp dir");
     let blob_root = tempfile::tempdir().expect("temp dir");
     let handler = handler_over(&pool, ingest_dir.path(), blob_root.path());
@@ -2955,6 +2983,7 @@ async fn an_imported_part_arrives_with_its_number_tags_and_source_licence(pool: 
         &[BRACKET_FIXTURE],
         PartMeta {
             part_number: Some("LP-1042-03".to_owned()),
+            creator: Some("Fotis Mint".to_owned()),
             tags: vec!["bracket".to_owned(), "corner".to_owned()],
             sources: vec![lapidary_targets::bundle::ManifestSource {
                 url: Some("https://www.printables.com/model/412903-corner-bracket".to_owned()),
@@ -2977,13 +3006,14 @@ async fn an_imported_part_arrives_with_its_number_tags_and_source_licence(pool: 
         .expect("the imported part reads back")
         .expect("a part at the bundle's path")
         .part;
-    let (number, tags): (Option<String>, Vec<String>) =
-        sqlx::query_as("SELECT part_number, tags FROM part WHERE id = $1")
+    let (number, tags, creator): (Option<String>, Vec<String>, Option<String>) =
+        sqlx::query_as("SELECT part_number, tags, creator_name FROM part WHERE id = $1")
             .bind(part.as_uuid())
             .fetch_one(&pool)
             .await
             .expect("the part row");
     assert_eq!(number.as_deref(), Some("LP-1042-03"), "the part number");
+    assert_eq!(creator.as_deref(), Some("Fotis Mint"), "who made it (C1)");
     assert_eq!(tags, ["bracket", "corner"], "the tags");
 
     let sources = PgParts(pool.clone())
@@ -3018,6 +3048,7 @@ async fn a_second_import_leaves_a_parts_own_tags_alone(pool: PgPool) {
             part_number: Some("LP-1042-03".to_owned()),
             tags: vec!["bracket".to_owned()],
             sources: vec![],
+            ..PartMeta::default()
         },
     )]);
     import(&handler, &pool, blob_root.path(), &bundle)
@@ -3412,7 +3443,7 @@ async fn a_scan_walks_what_was_added_and_never_what_was_removed(pool: PgPool) {
     );
     let sources = lapidary_db::PgSources(pool.clone());
     sources
-        .add(seeded(), "prints", "folder", None, false)
+        .add(seeded(), "prints", "folder", None, false, None)
         .await
         .expect("a folder");
     sources
@@ -3422,6 +3453,7 @@ async fn a_scan_walks_what_was_added_and_never_what_was_removed(pool: PgPool) {
             "file",
             None,
             false,
+            None,
         )
         .await
         .expect("one file of another folder");
@@ -3444,7 +3476,7 @@ async fn a_scan_walks_what_was_added_and_never_what_was_removed(pool: PgPool) {
 
     // The whole folder: everything, still never `_removed/`.
     sources
-        .add(seeded(), "", "folder", None, false)
+        .add(seeded(), "", "folder", None, false, None)
         .await
         .expect("the whole folder");
     let (batch, _) = lapidary_db::PgJobs(pool.clone())
@@ -3476,7 +3508,7 @@ async fn a_part_gets_the_pictures_its_folder_was_added_with_once(pool: PgPool) {
     );
     let sources = lapidary_db::PgSources(pool.clone());
     let source = sources
-        .add(seeded(), "prints", "folder", None, false)
+        .add(seeded(), "prints", "folder", None, false, None)
         .await
         .expect("a folder");
     let webp = lapidary_storage::images::normalize(include_bytes!(
@@ -3535,6 +3567,7 @@ async fn an_uploaded_zip_unpacks_its_models_into_the_batch_and_a_rar_is_kept_as_
     let upload = JobPayload::IngestInbox {
         path: "uploads/ayse/brackets.zip".to_owned(),
         source_path: "brackets.zip".to_owned(),
+        creator: None,
     };
     let (batch, _) = lapidary_db::PgJobs(pool.clone())
         .enqueue(seeded(), std::slice::from_ref(&upload))
@@ -3589,6 +3622,7 @@ async fn an_uploaded_zip_unpacks_its_models_into_the_batch_and_a_rar_is_kept_as_
         let child = JobPayload::IngestInbox {
             path: path.clone(),
             source_path: source_path.clone(),
+            creator: None,
         };
         assert_eq!(
             handler.handle(&row(&child)).await.expect("indexes"),
@@ -3601,6 +3635,7 @@ async fn an_uploaded_zip_unpacks_its_models_into_the_batch_and_a_rar_is_kept_as_
     let rar = JobPayload::IngestInbox {
         path: "uploads/ayse/spares.rar".to_owned(),
         source_path: "spares.rar".to_owned(),
+        creator: None,
     };
     // A13: a RAR can't be opened, so it is kept as a pack rather than refused.
     assert_eq!(
@@ -3947,4 +3982,152 @@ async fn a_rescan_forgets_a_stale_failure_and_a_retried_walk_counts_once(pool: P
         status.total, 3,
         "the scan job, the carrier's job and the unchanged bracket; the carrier is not counted again"
     );
+}
+
+/// C1: who made what is in a folder, said when it was added, reaches each part a scan files from it, a pack (A13) as
+/// well as a mesh, and never replaces a creator a part already has.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn an_added_folders_creator_reaches_its_meshes_and_packs(pool: PgPool) {
+    use std::io::Write;
+    own_seeded(&pool).await;
+    let models = tempfile::tempdir().expect("temp dir");
+    let blob_root = tempfile::tempdir().expect("temp dir");
+    stage(
+        models.path(),
+        "Bases/base-32mm-lp-6032.stl",
+        BRACKET_FIXTURE,
+    );
+    stage(models.path(), "Bases/base-40mm-lp-6040.stl", GEAR_FIXTURE);
+    let mut zip = zip::ZipWriter::new(
+        std::fs::File::create(models.path().join("Bases/round-bases.zip")).expect("zip"),
+    );
+    zip.start_file("base-50mm.stl", zip::write::SimpleFileOptions::default())
+        .expect("entry");
+    zip.write_all(CARRIER_FIXTURE).expect("bytes");
+    zip.finish().expect("zip written");
+    lapidary_db::PgSources(pool.clone())
+        .add(seeded(), "Bases", "folder", None, false, Some("Fotis Mint"))
+        .await
+        .expect("a folder, with who made it");
+    let handler = handler_over(&pool, models.path(), blob_root.path());
+    for path in ["Bases/base-32mm-lp-6032.stl", "Bases/round-bases.zip"] {
+        assert_eq!(
+            handler
+                .handle(&job_for_library(seeded(), path))
+                .await
+                .expect("files"),
+            Outcome::Ingested
+        );
+        assert_eq!(
+            creator_at(&pool, path).await.as_deref(),
+            Some("Fotis Mint"),
+            "{path}"
+        );
+    }
+    // A person's choice stays when the part is filed again.
+    let chosen = "Bases/base-40mm-lp-6040.stl";
+    handler
+        .handle(&job_for_library(seeded(), chosen))
+        .await
+        .expect("files");
+    let part: Uuid = sqlx::query_scalar("SELECT id FROM part WHERE source_path = $1")
+        .bind(chosen)
+        .fetch_one(&pool)
+        .await
+        .expect("the part");
+    lapidary_db::PgCreators(pool.clone())
+        .set_name(lapidary_core::PartId::from_uuid(part), Some("Loot Studios"))
+        .await
+        .expect("chosen");
+    stage(models.path(), chosen, SPACER_FIXTURE);
+    assert_eq!(
+        handler
+            .handle(&job_for_library(seeded(), chosen))
+            .await
+            .expect("files"),
+        Outcome::Revised
+    );
+    assert_eq!(
+        creator_at(&pool, chosen).await.as_deref(),
+        Some("Loot Studios")
+    );
+}
+
+/// C1: an upload's "Who made these?" rides with each file, into the jobs of the models an archive holds, and reaches
+/// every part the upload files.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn an_uploads_creator_reaches_every_model_it_files(pool: PgPool) {
+    use std::io::Write;
+    own_seeded(&pool).await;
+    let blob_root = tempfile::tempdir().expect("temp dir");
+    let inbox = blob_root.path().join("inbox");
+    std::fs::create_dir_all(inbox.join("uploads/ayse")).expect("uploads");
+    let mut zip = zip::ZipWriter::new(
+        std::fs::File::create(inbox.join("uploads/ayse/knights.zip")).expect("zip"),
+    );
+    zip.start_file(
+        "knight-lancer.stl",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .expect("entry");
+    zip.write_all(BRACKET_FIXTURE).expect("bytes");
+    zip.finish().expect("zip written");
+    stage(&inbox, "uploads/ayse/knight-base.stl", GEAR_FIXTURE);
+    let by = Some("Loot Studios".to_owned());
+    let archive = JobPayload::IngestInbox {
+        path: "uploads/ayse/knights.zip".to_owned(),
+        source_path: "knights.zip".to_owned(),
+        creator: by.clone(),
+    };
+    let mesh = JobPayload::IngestInbox {
+        path: "uploads/ayse/knight-base.stl".to_owned(),
+        source_path: "knight-base.stl".to_owned(),
+        creator: by.clone(),
+    };
+    let (batch, _) = lapidary_db::PgJobs(pool.clone())
+        .enqueue(seeded(), &[archive.clone(), mesh.clone()])
+        .await
+        .expect("enqueues the upload");
+    let row = |payload: &JobPayload| JobRow {
+        id: JobId::new(),
+        batch_id: batch,
+        library_id: seeded(),
+        kind: payload.kind().to_owned(),
+        payload: payload.to_json(),
+        attempts: 1,
+        max_attempts: 3,
+    };
+    let handler = handler_over(
+        &pool,
+        Path::new("/nonexistent-ingest-dir"),
+        blob_root.path(),
+    );
+    assert_eq!(
+        handler.handle(&row(&archive)).await.expect("unpacks"),
+        Outcome::Scanned
+    );
+    assert_eq!(
+        handler.handle(&row(&mesh)).await.expect("files"),
+        Outcome::Ingested
+    );
+    let children: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM job WHERE batch_id = $1 AND payload ->> 'path' = 'knights/knight-lancer.stl'",
+    )
+    .bind(batch.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .expect("the archive's model's job");
+    assert_eq!(children.len(), 1);
+    let child = JobPayload::from_row("ingest_inbox", &children[0]).expect("parses");
+    assert!(
+        matches!(&child, JobPayload::IngestInbox { creator, .. } if *creator == by),
+        "{child:?}"
+    );
+    assert_eq!(
+        handler.handle(&row(&child)).await.expect("files"),
+        Outcome::Ingested
+    );
+    for path in ["knight-base.stl", "knights/knight-lancer.stl"] {
+        assert_eq!(creator_at(&pool, path).await, by, "{path}");
+    }
 }

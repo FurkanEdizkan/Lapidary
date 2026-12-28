@@ -1725,6 +1725,26 @@ export const strings = {
     /** A refusal that arrived without a sentence of its own. */
     refusedWithoutReason: 'Could not save these tags. Reload the part and try again.',
   },
+  /** Who made a part (C1): one creator per name for each person, whatever the spelling. Never required. */
+  creator: {
+    label: 'Creator',
+    notRecorded: 'Creator not recorded',
+    add: 'Add',
+    /** The Add button's whole name: the part page has an Add for tags, materials and sources too. */
+    addLabel: 'Add a creator',
+    placeholder: 'Who made it',
+    refused: 'The creator was not saved. Check the name and try again.',
+    failed: 'The creator was not saved. Check that the server is running, then try again.',
+    /** The selection bar's action and its dialog. */
+    set: 'Set creator',
+    setTitle: (count: number) =>
+      count === 1 ? 'Set the creator of the selected part' : `Set the creator of the ${count.toLocaleString('en-US')} selected parts`,
+    setLead: 'Who made these models. A creator you already have, spelt any way, is that creator.',
+    /** The Import dialog's and the Upload menu's optional field. */
+    whoMadeThese: 'Who made these?',
+    importHint: 'Optional. Given to every model found here that has no creator yet.',
+    uploadHint: 'Optional. Given to every model this upload adds.',
+  },
   materials: {
     /** What a part is made of: typed here, or read off its CAD file until someone types them. */
     title: 'Materials',

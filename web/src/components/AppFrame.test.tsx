@@ -221,7 +221,7 @@ test('the crash frame has the mark and nothing that needs a router', () => {
 
 /** DESIGN.md: Layout Blue marks what is live. An Upload button waiting for a click is not. */
 test('Upload wears no accent at rest, and an accent bar while an upload runs', () => {
-  const { rerender, container } = render(<UploadButton onFiles={() => {}} onFolder={() => {}} busy={false} progress={undefined} />)
+  const { rerender, container } = render(<UploadButton onFiles={() => {}} onFolder={() => {}} busy={false} progress={undefined} creator="" onCreator={() => {}} />)
   expect(container.innerHTML).not.toContain('--color-accent')
 
   rerender(
@@ -230,6 +230,8 @@ test('Upload wears no accent at rest, and an accent bar while an upload runs', (
       onFolder={() => {}}
       busy
       progress={{ phase: 'transferring', filesDone: 3, filesTotal: 12, bytesSent: 25, bytesToSend: 100, alreadyHere: 0 }}
+      creator=""
+      onCreator={() => {}}
     />,
   )
   expect(container.innerHTML).toContain('--color-accent')
@@ -240,12 +242,20 @@ test('Upload wears no accent at rest, and an accent bar while an upload runs', (
 test('Upload offers files, archives among them, or a folder', () => {
   const onFiles = vi.fn()
   const onFolder = vi.fn()
-  render(<UploadButton onFiles={onFiles} onFolder={onFolder} busy={false} progress={undefined} />)
+  render(<UploadButton onFiles={onFiles} onFolder={onFolder} busy={false} progress={undefined} creator="" onCreator={() => {}} />)
   fireEvent.click(screen.getByText(strings.toolbar.uploadFiles))
   expect(onFiles).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByText(strings.toolbar.uploadAFolder))
   expect(onFolder).toHaveBeenCalledTimes(1)
   expect(screen.getByText(strings.toolbar.uploadFilesHint)).toBeDefined()
+})
+
+/** C1: the Upload menu asks who made the models, and says what it is given. */
+test('the Upload menu takes who made these', () => {
+  const onCreator = vi.fn()
+  render(<UploadButton onFiles={() => {}} onFolder={() => {}} busy={false} progress={undefined} creator="" onCreator={onCreator} />)
+  fireEvent.change(screen.getByLabelText(strings.creator.whoMadeThese, { exact: false }), { target: { value: 'Fotis Mint' } })
+  expect(onCreator).toHaveBeenCalledWith('Fotis Mint')
 })
 
 function Overlay({ onFiles }: { onFiles: () => void }) {

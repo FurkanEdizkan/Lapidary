@@ -8,6 +8,8 @@ import type {
   ServerPort,
   ImportWorkers,
   SetImportWorkers,
+  SetCreator,
+  PartCreator,
   SitesSwitch,
   NewPassword,
   NewPerson,
@@ -260,6 +262,24 @@ export async function setPartNumber(part: PartId, partNumber: string | null): Pr
     strings.detail.partNumberRefused,
   )
 }
+
+/**
+ * `PUT /api/parts/{id}/creator` — who made a part (C1), or `null` to clear it. The owner's only; the name is resolved
+ * among their creators, and the part reads back with the creator's kept spelling.
+ */
+export async function setCreator(part: PartId, name: string | null): Promise<CreatorWritten> {
+  const response = await fetch(`/api/parts/${encodeURIComponent(part)}/creator`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name } satisfies SetCreator),
+  })
+  if (response.ok) return { kind: 'saved', kept: ((await response.json()) as PartCreator).name }
+  const refused = await fieldWritten(response, strings.creator.refused)
+  return refused.kind === 'refused' ? refused : { kind: 'saved', kept: name }
+}
+
+/** A creator written: saved, with the name as the server keeps it (which may be spelt otherwise), or refused. */
+export type CreatorWritten = { kind: 'saved'; kept: string | null } | Extract<FieldWritten, { kind: 'refused' }>
 
 /** `POST /api/libraries/{id}/fields` — define a field. */
 export async function createField(library: LibraryId, field: NewCustomField): Promise<FieldWritten> {
@@ -1378,11 +1398,12 @@ export async function putChunk(
 export async function commitUpload(
   library: LibraryId,
   files: UploadFile[],
+  creator?: string,
 ): Promise<ScanAccepted> {
   const response = await fetch(`/api/libraries/${encodeURIComponent(library)}/uploads/commit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files } satisfies UploadManifest),
+    body: JSON.stringify({ files, ...(creator === undefined ? {} : { creator }) } satisfies UploadManifest),
   })
   // `refusal` reads the body only on a 400, which it then throws, so `accepted` still has one
   // to read on every other answer.

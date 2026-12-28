@@ -1274,6 +1274,8 @@ pub struct PartDetailRow {
     pub revision: RevisionId,
     pub name: String,
     pub part_number: Option<String>,
+    /// Who made it, as its creator's own name is kept (C1); `None` when nobody is recorded.
+    pub creator: Option<String>,
     /// The tags a person gave the part, in the order they gave them.
     pub tags: Vec<String>,
     /// What the part is made of: what a person typed, or else what its file states.
@@ -1332,6 +1334,7 @@ struct DetailColumns {
     revision_id: Uuid,
     name: String,
     part_number: Option<String>,
+    creator_name: Option<String>,
     tags: Vec<String>,
     materials: Vec<String>,
     materials_typed: bool,
@@ -1851,7 +1854,7 @@ impl PgParts {
     pub async fn detail(&self, part: PartId) -> Result<Option<PartDetailRow>, DbError> {
         let row: Option<DetailColumns> = sqlx::query_as(
             "SELECT p.id AS part_id, p.library_id, r.id AS revision_id, p.name, \
-                    p.part_number, p.tags, p.materials, p.materials_typed, \
+                    p.part_number, p.creator_name, p.tags, p.materials, p.materials_typed, \
                     (p.metadata_json->'custom')::text AS custom_json, \
                     p.source_path, r.rev_label, \
                     r.triangle_count, r.is_watertight, r.bbox_x, r.bbox_y, r.bbox_z, \
@@ -1882,6 +1885,7 @@ impl PgParts {
             revision: RevisionId::from_uuid(c.revision_id),
             name: c.name,
             part_number: c.part_number,
+            creator: c.creator_name,
             custom: c
                 .custom_json
                 .and_then(|json| serde_json::from_str(&json).ok())
@@ -2477,7 +2481,7 @@ impl PgParts {
         let ids: Vec<Uuid> = parts.iter().map(|part| part.as_uuid()).collect();
         let rows: Vec<BundleColumns> = sqlx::query_as(
             "WITH chosen AS MATERIALIZED ( \
-               SELECT p.id, p.name, p.part_number, p.source_path, p.tags, wanted.position, \
+               SELECT p.id, p.name, p.part_number, p.creator_name, p.source_path, p.tags, wanted.position, \
                       ps.urls, ps.vendors, ps.external_ids, ps.titles, ps.licenses \
                  FROM unnest($2::uuid[]) WITH ORDINALITY AS wanted(id, position) \
                  JOIN part p ON p.id = wanted.id AND p.library_id = $1 \
@@ -2487,7 +2491,7 @@ impl PgParts {
                                            array_agg(title ORDER BY created_at, id) AS titles, \
                                            array_agg(license ORDER BY created_at, id) AS licenses \
                                     FROM part_source WHERE part_id = p.id) ps ON true) \
-             SELECT c.id AS part_id, c.name, c.part_number, c.source_path, c.tags, \
+             SELECT c.id AS part_id, c.name, c.part_number, c.creator_name, c.source_path, c.tags, \
                     c.urls, c.vendors, c.external_ids, c.titles, c.licenses, \
                     r.id AS revision_id, r.parent_revision_id, r.rev_label, r.origin, \
                     (extract(epoch FROM r.created_at) * 1000000)::bigint AS created_us, \
@@ -2533,6 +2537,7 @@ impl PgParts {
                     id: PartId::from_uuid(c.part_id),
                     name: c.name,
                     part_number: c.part_number,
+                    creator: c.creator_name,
                     source_path: c.source_path,
                     tags: c.tags,
                     sources,
@@ -4015,6 +4020,8 @@ pub struct BundlePartRow {
     pub id: PartId,
     pub name: String,
     pub part_number: Option<String>,
+    /// Its creator's name (C1).
+    pub creator: Option<String>,
     pub source_path: String,
     pub tags: Vec<String>,
     /// Where it came from, oldest first.
@@ -4051,6 +4058,7 @@ struct BundleColumns {
     part_id: Uuid,
     name: String,
     part_number: Option<String>,
+    creator_name: Option<String>,
     source_path: String,
     tags: Vec<String>,
     urls: Option<Vec<Option<String>>>,

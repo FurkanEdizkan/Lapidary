@@ -1180,6 +1180,7 @@ async fn plan_bundle(
         manifest_parts.push(bundle::ManifestPart {
             name: part.name,
             part_number: part.part_number,
+            creator: part.creator,
             source_path: part.source_path,
             tags: part.tags,
             sources: part

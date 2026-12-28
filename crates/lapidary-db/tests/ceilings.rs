@@ -182,3 +182,38 @@ async fn a_lock_wait_and_a_slow_statement_are_two_different_ceilings(pool: PgPoo
         "the statement ceiling is five seconds, not thirty: {statement:?}"
     );
 }
+
+/// Every statement of the api's is planned for the values it runs with (C1); the worker's are left to PostgreSQL. Left alone, PostgreSQL plans a prepared statement for
+/// its values five times and then may settle on one plan for any value, and the grid's reads, each filter a
+/// `$n IS NULL OR …`, are the shape such a plan gets wrong: on a 19,158-part library the facet read went from 45 ms to
+/// past the api's 5 s ceiling, and answered 500, once its connection had run it five times.
+#[sqlx::test(migrations = "./migrations")]
+async fn every_statement_is_planned_for_the_values_it_runs_with(pool: PgPool) {
+    for (ceiling, generic_allowed) in [(INTERACTIVE, false), (BACKGROUND, true)] {
+        let one = pool_with(&pool, ceiling, 1).await;
+        for n in 0..8 {
+            let _: i32 = sqlx::query_scalar("SELECT $1::int + 1 /* planned for its values */")
+                .bind(n)
+                .fetch_one(&one)
+                .await
+                .expect("answers");
+        }
+        let (generic, custom): (i64, i64) = sqlx::query_as(
+            "SELECT generic_plans, custom_plans FROM pg_prepared_statements \
+              WHERE statement LIKE '%planned for its values */'",
+        )
+        .fetch_one(&one)
+        .await
+        .expect("prepared on this connection");
+        if generic_allowed {
+            // PostgreSQL's own choice: five custom plans, then a generic one once it costs no more.
+            assert!(
+                generic > 0,
+                "{ceiling:?}: the worker's statements were forced to custom plans"
+            );
+        } else {
+            assert_eq!(generic, 0, "{ceiling:?}: a plan for any value was used");
+            assert_eq!(custom, 8, "{ceiling:?}");
+        }
+    }
+}

@@ -134,6 +134,16 @@ async fn a_shared_model_is_seen_and_downloadable_and_never_changed_by_its_reader
     let part = lenas_bracket(&pool).await;
     mira(&pool).await;
     let shares = format!("/api/parts/{part}/shares");
+    // Lena says who made it (C1); Mira reads her name for it as text.
+    let (status, _) = send(
+        &pool,
+        false,
+        "PUT",
+        &format!("/api/parts/{part}/creator"),
+        Some(json!({ "name": "Fotis Mint" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     assert_eq!(
         send(&pool, true, "GET", &format!("/api/parts/{part}"), None)
@@ -159,6 +169,7 @@ async fn a_shared_model_is_seen_and_downloadable_and_never_changed_by_its_reader
     let (status, detail) = send(&pool, true, "GET", &format!("/api/parts/{part}"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(detail["yours"], false);
+    assert_eq!(detail["creator"], "Fotis Mint");
     let (_, shared) = send(&pool, true, "GET", "/api/shared", None).await;
     assert_eq!(shared["parts"][0]["id"], json!(part));
     // Lena's own part is not "shared with" Lena.
@@ -174,6 +185,11 @@ async fn a_shared_model_is_seen_and_downloadable_and_never_changed_by_its_reader
             Some(json!({ "tags": ["mine"] })),
         ),
         ("DELETE", format!("/api/parts/{part}"), None),
+        (
+            "PUT",
+            format!("/api/parts/{part}/creator"),
+            Some(json!({ "name": "Mira Okafor" })),
+        ),
         (
             "PUT",
             shares.clone(),

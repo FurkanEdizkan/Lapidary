@@ -261,3 +261,76 @@ async fn a_path_is_checked_and_stored_as_one_spelling(pool: sqlx::PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{added}");
     assert_eq!(added["path"], "Printables/benchy", "stored as one spelling");
 }
+
+/// One part filed at `path`, as a scan would have filed it before its folder was added.
+async fn filed(pool: &sqlx::PgPool, seed: u8, path: &str) -> lapidary_core::PartId {
+    let blob = lapidary_db::StoredBlobRow {
+        hash: lapidary_core::BlobHash::from_bytes([seed; 32]),
+        size_bytes: 2_048,
+        stored_bytes: 2_048,
+        zstd_level: 0,
+    };
+    lapidary_db::PgIngest(pool.clone())
+        .record(lapidary_db::IngestRequest {
+            origin: lapidary_core::RevisionOrigin::Ingest,
+            folder: None,
+            storage_path: Some(path),
+            root: lapidary_core::FileRoot::Library,
+            mtime_ns: None,
+            library: lapidary_core::LibraryId::from_uuid(
+                uuid::Uuid::parse_str(LIBRARY).expect("a uuid"),
+            ),
+            name: path,
+            source_path: path,
+            blob: &blob,
+            measurements: None,
+            provenance: lapidary_core::MeasurementProvenance::TESSELLATED,
+            format: "stl",
+        })
+        .await
+        .expect("filed")
+}
+
+async fn creator_of(pool: &sqlx::PgPool, part: lapidary_core::PartId) -> Option<String> {
+    sqlx::query_scalar("SELECT creator_name FROM part WHERE id = $1")
+        .bind(part.as_uuid())
+        .fetch_one(pool)
+        .await
+        .expect("the part")
+}
+
+/// C1: who made a folder's models, said when it is added, is kept on the source and given at once to what is already
+/// filed from under it — not to a sibling folder whose name merely starts the same, and not over a creator a part
+/// already has.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn an_added_folders_creator_is_kept_and_reaches_what_is_already_filed(pool: sqlx::PgPool) {
+    let models = models();
+    common::ensure_session(&pool).await;
+    let benchy = filed(&pool, 0xb1, "Printables/benchy/3DBenchy.stl").await;
+    let sibling = filed(&pool, 0xb2, "Printables/benchy-v2/3DBenchy-v2.stl").await;
+    let chosen = filed(&pool, 0xb3, "Printables/benchy/hull-only.stl").await;
+    lapidary_db::PgCreators(pool.clone())
+        .set_name(chosen, Some("CreativeTools"))
+        .await
+        .expect("chosen");
+
+    let (status, folder) = send(
+        &pool,
+        models.path(),
+        "POST",
+        &format!("/api/libraries/{LIBRARY}/sources"),
+        Some(json!({ "path": "Printables/benchy", "creator": "  Daniel Norée " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{folder}");
+    assert_eq!(folder["creator"], "Daniel Norée");
+    assert_eq!(
+        creator_of(&pool, benchy).await.as_deref(),
+        Some("Daniel Norée")
+    );
+    assert_eq!(creator_of(&pool, sibling).await, None);
+    assert_eq!(
+        creator_of(&pool, chosen).await.as_deref(),
+        Some("CreativeTools")
+    );
+}

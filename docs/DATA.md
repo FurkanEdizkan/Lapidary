@@ -579,6 +579,8 @@ part(
   latest_surface_area double precision,     --   grid's order (0035); NULL where it has none. One index per key:
   latest_longest_side double precision,     --   (library_id, coalesce(key, '-infinity') DESC, id DESC)
   latest_triangle_count integer,
+  creator_id uuid REFERENCES creator,       -- who made it (0071), indexed; the owner's own creator
+  creator_name text,                        -- that creator's name, copied in the same statement, for `search`
   search tsvector GENERATED ALWAYS AS (...) STORED   -- STORED IS MANDATORY (PG18)
 );
 
@@ -666,6 +668,10 @@ CREATE INDEX part_name_trgm   ON part USING gin(name gin_trgm_ops);
 Run both, union, and rank trigram similarity above text rank when the query looks like an
 identifier (contains a digit and a separator). A user typing a part number wants an
 exact-ish hit at position one, always.
+
+`search` weighs the part number A, the name and the creator's name B (`0071`), and the tags and materials C. A generated column cannot
+read another table, so the creator reaches it only as `part.creator_name`, a copy `PgCreators` writes with
+`creator_id` in one statement and nothing else touches.
 
 Every library searches with the `simple` configuration: words as written, with no stemming.
 - **Turkish search was built, then removed.** A `language` column on `library` chose `simple` or
@@ -998,10 +1004,24 @@ library_source(                               -- 0064
   kind text NOT NULL,                         -- file | folder
   page_url text,                              -- the model's page, when the person gave one
   fetch_details boolean NOT NULL DEFAULT false,
+  creator text,                               -- who made what is under it, as typed (0071)
   created_at timestamptz NOT NULL,
   UNIQUE (library_id, path)
 );
 library_source_image(source_id, position, image_webp bytea, PRIMARY KEY (source_id, position))  -- 0064
+
+creator(                                      -- 0071
+  id uuid PRIMARY KEY,
+  owner_id uuid NOT NULL REFERENCES app_user, -- indexed; each person's own, like their parts
+  name text NOT NULL,                         -- 1–120 characters, trimmed: the spelling first met
+  created_at timestamptz NOT NULL
+);
+creator_alias(                                -- 0071
+  owner_id uuid NOT NULL REFERENCES app_user,
+  key text NOT NULL,                          -- lower(btrim(name)); never ''
+  creator_id uuid NOT NULL REFERENCES creator ON DELETE CASCADE,   -- indexed
+  PRIMARY KEY (owner_id, key)
+);
 ```
 
 - **A session** is a random token in an HttpOnly, `SameSite=Strict` cookie, and the table keeps only
@@ -1025,6 +1045,16 @@ library_source_image(source_id, position, image_webp bytea, PRIMARY KEY (source_
   whose name that admin already uses gets the old owner's name beside it — and drops its sessions, site
   keys and the shares made with it. A new account is refused while an `uploads/`, `imports/` or
   `_removed/` folder of the same name, left by a deleted account, is still in the models folder.
+- **Who made a part** (C1). One creator per person per name: `creator_alias` maps every spelling met to one
+  `creator`, and a creator's own name is one of its keys, so a maker named on Printables and on MyMiniFactory is one
+  record. `PgCreators::resolve` looks a name up and makes the creator only when no key matches; two requests naming a
+  new one at once meet on the alias's primary key, and the one that loses retries and finds the winner's. A creator is
+  filled at ingest only where a part has none — from a link import's page, an added file or folder's
+  `library_source.creator`, an upload's "Who made these?" or a bundle's manifest — and a person sets or clears it on
+  the part page or for a selection. A part takes only its owner's creator. Never required: a part with none says
+  "Creator not recorded". `0071` filled creators for existing link imports from their path's creator segment
+  (`<site>/<creator>/<model>/<file>`, where the part has a source from that site), skipping `unknown`. Deleting an
+  account moves its creators to the heir, merging into the heir's own on a clashing key.
 - **What a library holds** (A2). One `library_source` row per file or folder a person added from the
   Import browser; `library_source_image` holds the pictures they chose while adding, given to every part
   found under it. A scan walks the sources, and a part found takes its pictures and its page's details

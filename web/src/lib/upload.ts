@@ -139,6 +139,8 @@ export async function uploadFiles(
   library: LibraryId,
   picked: PickedFile[],
   onProgress: (progress: UploadProgress) => void,
+  /** Who made these (C1), given to every model the upload adds; left out when nobody said. */
+  creator?: string,
 ): Promise<UploadResult> {
   const progress: UploadProgress = {
     phase: 'hashing',
@@ -193,7 +195,7 @@ export async function uploadFiles(
   progress.phase = 'committing'
   report()
   return {
-    accepted: await commitUpload(library, toCommit),
+    accepted: await commitUpload(library, toCommit, creator),
     alreadyHere: progress.alreadyHere,
   }
 }

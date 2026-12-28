@@ -18,6 +18,7 @@ import {
   RefusedError,
   removePart,
   removeSavedFilter,
+  setCreator,
   renameSavedFilter,
   saveFilter,
   startScan,
@@ -74,6 +75,7 @@ import { HINT, LEAD, QUIET, SCOPE, STANDING } from '../components/Page'
 import { DropOverlay, ScanProgress, UploadButton, jobsSettled, progressLine } from '../components/Upload'
 import { ImportLinkDialog } from '../components/ImportLink'
 import { ImportDialog } from '../components/ImportDialog'
+import { SetCreatorDialog } from '../components/SetCreatorDialog'
 import { ShareDialog } from '../components/ShareDialog'
 import type { BatchKind } from '../components/Upload'
 
@@ -600,6 +602,8 @@ export function Index({
     // What failed stays selected, so trying again is one press.
     setSelected(new Set(failures.map(({ item }) => item.id)))
     void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+    // An open look or page shows what a bulk action changed, its creator among them.
+    void queryClient.invalidateQueries({ queryKey: ['part'] })
     void queryClient.invalidateQueries({ queryKey: ['folders', library] })
     void queryClient.invalidateQueries({ queryKey: ['facets', library] })
     void queryClient.invalidateQueries({ queryKey: ['storage', library] })
@@ -620,6 +624,17 @@ export function Index({
           : refusalMessage(outcome.reason)
       } catch {
         return strings.folders.moveFailed
+      }
+    })
+  // One creator for every selected part (C1), each resolved by the server, so any spelling of one is that one.
+  const [namingCreator, setNamingCreator] = useState(false)
+  const setCreatorOfSelected = (name: string) =>
+    runBulk(async (part) => {
+      try {
+        const written = await setCreator(part.id, name)
+        return written.kind === 'saved' ? null : written.message
+      } catch {
+        return strings.creator.failed
       }
     })
   const removeSelected = () =>
@@ -741,9 +756,12 @@ export function Index({
    */
   const [uploading, setUploading] = useState<UploadProgress | undefined>(undefined)
   const [uploadNote, setUploadNote] = useState<string | null>(null)
+  // Who made the next upload's models (C1), typed in the Upload menu. Taken when the upload starts and cleared, so it
+  // never rides along on a later one nobody named.
+  const [uploadCreator, setUploadCreator] = useState('')
   const upload = useMutation({
-    mutationFn: (picked: PickedFile[]) =>
-      uploadFiles(library, picked, setUploading),
+    mutationFn: ({ picked, creator }: { picked: PickedFile[]; creator: string | undefined }) =>
+      uploadFiles(library, picked, setUploading, creator),
     onSuccess: ({ accepted, alreadyHere }) => {
       setUploading(undefined)
       // `queued: 0` means the probe found every file already indexed here, which is a
@@ -802,7 +820,9 @@ export function Index({
     }
     setUploadNote(picked.length === 0 ? strings.upload.empty : null)
     if (picked.length > 0) {
-      upload.mutate(picked)
+      const creator = uploadCreator.trim()
+      setUploadCreator('')
+      upload.mutate({ picked, creator: creator === '' ? undefined : creator })
     }
   }
 
@@ -910,6 +930,8 @@ export function Index({
           onFolder={() => picker.current?.click()}
           busy={transferring}
           progress={uploading}
+          creator={uploadCreator}
+          onCreator={setUploadCreator}
         />
       }
       rail={
@@ -1189,10 +1211,24 @@ export function Index({
                 onRemove={() => setConfirmingDelete(true)}
                 onExport={() => void exportSelected()}
                 onShare={() => setSharingSelection(true)}
+                onSetCreator={() => setNamingCreator(true)}
                 note={exportNote}
                 onClear={() => setSelected(new Set())}
               />
             ) : null}
+            <Presence>
+              {namingCreator ? (
+                <SetCreatorDialog
+                  key="creator"
+                  count={selected.size}
+                  onSet={(name) => {
+                    setNamingCreator(false)
+                    void setCreatorOfSelected(name)
+                  }}
+                  onCancel={() => setNamingCreator(false)}
+                />
+              ) : null}
+            </Presence>
             <Presence>
               {sharingSelection ? (
                 <ShareDialog key="share" parts={[...selected]} onClose={() => setSharingSelection(false)} />

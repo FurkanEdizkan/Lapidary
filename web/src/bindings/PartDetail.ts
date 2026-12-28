@@ -24,6 +24,11 @@ revision: RevisionId,
  */
 revLabel: string, name: string, partNumber: string | null, 
 /**
+ * Who made it, as the owner's creator is spelt (C1). `None` is shown as "not recorded", never blocking anything;
+ * a person the part is shared with reads the owner's name as text.
+ */
+creator: string | null, 
+/**
  * The tags a person gave the part, in their order. Empty when nobody has.
  */
 tags: Array<string>, 

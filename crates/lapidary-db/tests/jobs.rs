@@ -905,6 +905,7 @@ async fn a_failed_upload_job_reports_its_source_path(pool: PgPool) {
             &[JobPayload::IngestInbox {
                 path: "uploads/Flanges/flange-dn40-lp-3310-02 (2).stl".to_owned(),
                 source_path: "Flanges/flange-dn40-lp-3310-02.stl".to_owned(),
+                creator: None,
             }],
         )
         .await

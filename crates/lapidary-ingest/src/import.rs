@@ -8,7 +8,7 @@
 
 use crate::handler::{FileAt, WorkerHandler, budget};
 use lapidary_core::{BatchId, BlobHash, FileRoot, JobPayload, LibraryId, Outcome, RevisionOrigin};
-use lapidary_db::{NewPartSource, PgBlobs, PgJobs, PgParts, PgRevisions};
+use lapidary_db::{NewPartSource, PgBlobs, PgCreators, PgJobs, PgParts, PgRevisions};
 use lapidary_jobs::HandlerError;
 use lapidary_storage::{InboxWriter, LibraryReader};
 use lapidary_targets::bundle::Bundle;
@@ -203,12 +203,15 @@ impl WorkerHandler {
             }
         }
 
-        // What a person typed travels with the bytes: the part number, the tags, and where the part
-        // came from — which is how its licence reaches whoever imports it. Only for a part this
+        // What a person typed travels with the bytes: the part number, the tags, where the part
+        // came from — which is how its licence reaches whoever imports it — and who made it (C1). Only for a part this
         // import created: one this library already held may have been edited here since, and the
         // bundle's older values must never quietly replace that.
         if outcome == Outcome::Ingested
-            && (part.part_number.is_some() || !part.tags.is_empty() || !part.sources.is_empty())
+            && (part.part_number.is_some()
+                || part.creator.is_some()
+                || !part.tags.is_empty()
+                || !part.sources.is_empty())
         {
             let imported = revisions_db
                 .current(library, &part.source_path)
@@ -221,6 +224,14 @@ impl WorkerHandler {
                     ))
                 })?
                 .part;
+            // The creator is the importing person's, by name: resolved among their own (A3).
+            if let Some(creator) = part.creator.as_deref()
+                && let Err(error) = PgCreators(self.db.clone())
+                    .fill_at(library, &part.source_path, creator)
+                    .await
+            {
+                tracing::warn!(source_path = part.source_path, %error, "could not record the bundle's creator for this part");
+            }
             let parts = PgParts(self.db.clone());
             if let Some(number) = part.part_number.as_deref() {
                 parts

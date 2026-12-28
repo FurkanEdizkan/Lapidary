@@ -127,6 +127,18 @@ test('a drop of many files is committed in one call, not one per file', async ()
   expect(calls.filter((call) => call.url.includes('/uploads/probe'))).toHaveLength(1)
 })
 
+/** C1: who made these rides on the commit, and only there; an upload nobody named sends no creator at all. */
+test('a creator rides on the commit only, and only when one was given', async () => {
+  const named = stubApi({ needBytes: ['minis/knight-lancer.stl'] })
+  await uploadFiles(LIBRARY, [pick('minis/knight-lancer.stl', 'lancer')], () => {}, 'Loot Studios')
+  expect(named.filter((call) => call.url.includes('/uploads/commit')).map((call) => (call.body as { creator?: string }).creator)).toEqual(['Loot Studios'])
+  expect(named.filter((call) => call.url.includes('/uploads/probe')).every((call) => !('creator' in (call.body as object)))).toBe(true)
+
+  const unnamed = stubApi({ needBytes: ['minis/knight-base.stl'] })
+  await uploadFiles(LIBRARY, [pick('minis/knight-base.stl', 'base')], () => {})
+  expect(unnamed.filter((call) => call.url.includes('/uploads/commit')).every((call) => !('creator' in (call.body as object)))).toBe(true)
+})
+
 test('a drop the probe refuses carries the server\'s own sentence, and sends nothing', async () => {
   // The refusal that replaced the CAD kernel. The probe runs before the transfer, so this is
   // what saves a 2 GB STEP assembly from being moved and then failed per file — and the message

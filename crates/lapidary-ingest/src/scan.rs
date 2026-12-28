@@ -198,6 +198,7 @@ impl WorkerHandler {
                     revised_in_inbox.push(JobPayload::IngestInbox {
                         path: path.clone(),
                         source_path: (*source_path).clone(),
+                        creator: None,
                     });
                 }
                 current.contains_key(path)
