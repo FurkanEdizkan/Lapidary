@@ -81,6 +81,13 @@ pub enum DbError {
     )]
     Migrate(#[from] sqlx::migrate::MigrateError),
 
+    /// H3: what `migrate` says to a database a newer Lapidary has already brought forward — a backup restored into an
+    /// older install, most likely.
+    #[error(
+        "This database was last used by a newer Lapidary: it holds migration {version}, which this build does not have. Install that version of Lapidary or a newer one, or restore a backup taken with this version (./install.sh restore <backup>)."
+    )]
+    NewerSchema { version: i64 },
+
     #[error(
         "`{column}` holds {value} microseconds since the epoch, which is not a representable timestamp. Check what else has write access to this database, then correct or remove the row — Lapidary never writes a timestamp it cannot read back."
     )]
@@ -304,6 +311,7 @@ impl DbError {
             | DbError::AuthenticationFailed { .. }
             | DbError::DatabaseMissing { .. }
             | DbError::UnsupportedVersion { .. }
+            | DbError::NewerSchema { .. }
             | DbError::TimestampOutOfRange { .. }
             | DbError::NegativeTriangleCount { .. }
             | DbError::TriangleCountTooLarge { .. }
@@ -593,8 +601,12 @@ pub async fn migrate(url: &str) -> Result<(), DbError> {
     // connection back, or a retrying supervisor accumulates them.
     let result = sqlx::migrate!("./migrations").run(&pool).await;
     pool.close().await;
-    result?;
-    Ok(())
+    match result {
+        Err(sqlx::migrate::MigrateError::VersionMissing(version)) => {
+            Err(DbError::NewerSchema { version })
+        }
+        other => Ok(other?),
+    }
 }
 
 /// The PostgreSQL `server_version_num` (e.g. 180002). Lives here because no SQL may

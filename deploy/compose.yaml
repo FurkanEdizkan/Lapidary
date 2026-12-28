@@ -35,6 +35,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    # Back after a reboot, as the app is (H3). Without it the database stayed down at every boot and the app,
+    # which waits for it, came back to "Could not start: connecting to the database failed".
+    restart: unless-stopped
 
   app:
     # The API, the job worker and the browser app, in one process (S1, 2026-10-16). Until then

@@ -16,3 +16,6 @@ example/*
 example/parts/*
 !example/parts/*.stl
 deploy/.env
+
+# install.sh backup (H3): dumps and a copy of deploy/.env, which must never reach an image.
+backups/

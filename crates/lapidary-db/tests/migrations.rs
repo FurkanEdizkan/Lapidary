@@ -1614,3 +1614,32 @@ async fn creators_are_backfilled_from_link_imports_paths_and_only_theirs(pool: P
     .expect("search");
     assert_eq!(found, [printables, mmf]);
 }
+
+/// H3: a database last used by a newer Lapidary — a backup restored into an older install — refuses to start this
+/// one, and says which version to install rather than a migrator's error.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_database_from_a_newer_lapidary_refuses_an_older_one_with_what_to_do(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES (9001, 'from a newer Lapidary', true, '\\x00', 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("a migration this build does not have");
+    let database: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .expect("its name");
+    let lane = std::env::var("DATABASE_URL").expect("the lane's test database");
+    let (server, _) = lane.rsplit_once('/').expect("a database URL");
+    let refused = lapidary_db::migrate(&format!("{server}/{database}"))
+        .await
+        .expect_err("an older build refuses a newer database");
+    let said = refused.to_string();
+    assert!(
+        said.contains("newer Lapidary")
+            && said.contains("9001")
+            && said.contains("install.sh restore"),
+        "{said}"
+    );
+}

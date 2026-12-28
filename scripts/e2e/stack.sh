@@ -413,6 +413,9 @@ LAPIDARY_DB_PORT=$LAPIDARY_PORT_API
 # Interpolated into scripts/e2e/e2e.override.yaml, which is the only thing that moves the published
 # ports off deploy/compose.yaml's literals.
 LAPIDARY_PORT_WEB=$LAPIDARY_PORT_WEB
+# The same port again, for what reads deploy/compose.yaml without the override: install.sh, which the
+# round trip aims at this project (H3), would otherwise start the app on its default port.
+LAPIDARY_PORT=$LAPIDARY_PORT_WEB
 LAPIDARY_PORT_API=$LAPIDARY_PORT_API
 LAPIDARY_PORT_WORKER=$LAPIDARY_PORT_WORKER
 LAPIDARY_PORT_PEER=$LAPIDARY_PORT_PEER
@@ -1434,6 +1437,118 @@ $rooted"
 # ---------------------------------------------------------------------------------------------------
 # status
 
+# ---------------------------------------------------------------------------------------------------
+# roundtrip (H3): install.sh backup, then restore, on this lane's own seeded stack.
+#
+# Records the part count, a stored picture's bytes and an uploaded model's download; backs up with the app
+# container gone, as an upgrade from a removed install does; checks that a backup with a changed byte, and one
+# from a newer Lapidary, are refused with the database untouched; then empties the database, moves the store and
+# the uploads aside, restores, and compares all three. A file already in the store survives the restore.
+
+# A PNG of noise, $2 pixels square, at $1: well over the 64 KB under which a picture lives in its row, so this
+# one has to come back from store.tar.
+noise_png() {
+  python3 - "$1" "$2" <<'EOF'
+import os, struct, sys, zlib
+path, side = sys.argv[1], int(sys.argv[2])
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = b"".join(b"\0" + os.urandom(side * 3) for _ in range(side))
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+open(path, "wb").write(png)
+EOF
+}
+
+cmd_roundtrip() {
+  [ -s "$WORK/seed.json" ] || die "roundtrip needs a seeded stack: \`stack.sh up\`, then \`stack.sh seed\`."
+  assert_project
+  local run
+  run=$RUNS/roundtrip-$(date +%Y%m%d-%H%M%S)
+  local backup=$run/backup
+  mkdir -p "$run"
+  # install.sh as an operator runs it, aimed at this project and its env file and nothing else.
+  local install=(env "${COMPOSE_UNSET[@]}" COMPOSE_PROJECT_NAME="$PROJECT" LAPIDARY_ENV_FILE="$ENVFILE"
+    LAPIDARY_BACKUP_DIR="$run" "$ROOT/install.sh")
+  local paths
+  paths=$("${install[@]}" paths) || die "install.sh paths failed (above)."
+  printf '%s\n' "$paths" | sed 's/^/  /'
+  [ "$paths" = "$(printf 'project=%s\nmodels=%s\nstore=%s' "$PROJECT" "$INGEST" "$STORE")" ] ||
+    die "install.sh is not aimed at this lane's project, models folder and store (above). Nothing was run."
+
+  sign_in_rig
+  local part picture
+  part=$(sql "SELECT id FROM part WHERE source_path LIKE 'uploads/%' ORDER BY source_path LIMIT 1")
+  [ -n "$part" ] || die "the seed made no upload to download; run \`stack.sh seed\` again."
+  noise_png "$run/noise.png" 400
+  picture=$(curl -sf -X POST --data-binary "@$run/noise.png" "$API/api/parts/$part/images" | field 'value["id"]') ||
+    die "the server would not take a picture for $part"
+  [ "$(sql "SELECT blake3 IS NOT NULL FROM part_image WHERE id = '$picture'")" = t ] ||
+    die "the picture landed in its row, not the store; make noise.png bigger."
+  printf 'from the backup\n' > "$STORE/roundtrip-canary.txt"
+
+  facts() {
+    printf 'parts=%s picture=%s download=%s\n' "$(sql 'SELECT count(*) FROM part')" \
+      "$(curl -sf "$API/api/parts/$part/images/$picture" | sha256sum | cut -c1-16)" \
+      "$(curl -sf "$API/api/parts/$part/file" | sha256sum | cut -c1-16)"
+  }
+  local before after
+  before=$(facts)
+  note "before: $before"
+  case "$before" in *e3b0c44298fc1c14*) die "a fetch came back empty before the backup: $before" ;; esac
+
+  note "backup, with the app container removed"
+  compose stop app > /dev/null 2>&1
+  compose rm -f app > /dev/null 2>&1
+  local began=$SECONDS
+  "${install[@]}" backup "$backup" || die "install.sh backup failed (above)."
+  local took=$((SECONDS - began))
+  note "backed up in ${took} s: $(du -sh "$backup" | cut -f1) ($(cd "$backup" && du -h db.dump store.tar own.tar | awk '{printf "%s %s, ", $2, $1}'))"
+  compose up -d --no-build app 2>&1 | tail -2
+  wait_for "$API/api/healthz" "the app, recreated after the backup" || die "the app did not come back after the backup"
+  sign_in_rig
+
+  refused() { # backup dir, sentence it must say
+    local said
+    said=$("${install[@]}" restore "$1" --yes 2>&1) && die "install.sh restored $1, which it must refuse"
+    printf '%s\n' "$said" | grep -qF "$2" || die "install.sh refused $1 without saying \"$2\": $said"
+    [ "$(facts)" = "$before" ] || die "a refused restore changed the stack: $(facts), was $before"
+    echo "  ok    refused, nothing changed: $(printf '%s\n' "$said" | tail -1)"
+  }
+  cp -a "$backup" "$run/changed"
+  printf 'X' | dd of="$run/changed/db.dump" bs=1 seek=4096 conv=notrunc status=none
+  refused "$run/changed" "does not match its manifest"
+  cp -a "$backup" "$run/newer"
+  sed -i 's/^schema=.*/schema=9999/' "$run/newer/manifest.txt"
+  refused "$run/newer" "newer Lapidary"
+
+  note "losing everything: an empty database, the store and the uploads moved aside"
+  compose stop app > /dev/null 2>&1
+  compose exec -T db sh -c 'dropdb -U lapidary --force lapidary && createdb -U lapidary lapidary' ||
+    die "could not empty the database"
+  mv "$STORE" "$run/store.aside"
+  mv "$INGEST/uploads" "$run/uploads.aside"
+  mkdir -p "$STORE"
+  printf 'already here\n' > "$STORE/roundtrip-canary.txt"
+  compose start app > /dev/null 2>&1
+  wait_for "$API/api/healthz" "the app, on an empty database" || die "the app did not start on an empty database"
+
+  began=$SECONDS
+  "${install[@]}" restore "$backup" --yes || die "install.sh restore failed (above)."
+  note "restored in $((SECONDS - began)) s"
+
+  wait_for "$API/api/healthz" "the app, after the restore" || die "the app did not come back after the restore"
+  sign_in_rig
+  after=$(facts)
+  note "after:  $after"
+  [ "$after" = "$before" ] || die "the restore did not give back the same parts, picture and download."
+  [ "$(cat "$STORE/roundtrip-canary.txt")" = 'already here' ] ||
+    die "the restore wrote over a file that was already in the store."
+  echo "  ok    the same parts, picture and download; the file already in the store kept"
+  printf 'backup_seconds=%s\nbackup_size=%s\n%s\n' "$took" "$(du -sb "$backup" | cut -f1)" "$after" > "$run/roundtrip.txt"
+  note "roundtrip passed; $run"
+}
+
 cmd_status() {
   echo "project  $PROJECT (lane $LANE${AS:+, installation $AS})"
   echo "port     app $LAPIDARY_PORT_WEB"
@@ -1462,8 +1577,9 @@ case "${1:-}" in
   drive) shift; cmd_drive "$@" ;;
   down) shift; cmd_down "$@" ;;
   status) shift; cmd_status "$@" ;;
+  roundtrip) shift; cmd_roundtrip "$@" ;;
   *)
-    echo "usage: scripts/e2e/stack.sh <build | up | seed | drive | down | status>" >&2
+    echo "usage: scripts/e2e/stack.sh <build | up | seed | drive | down | status | roundtrip>" >&2
     echo "  drive [--compare <report.json>] [--only <flow,flow>]    down [--keep | --purge]" >&2
     echo "  up [--min-ram <gib>]" >&2
     echo "  AS=a|b|c for one of three installations on this lane's block" >&2
