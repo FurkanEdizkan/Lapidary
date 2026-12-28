@@ -43,7 +43,7 @@ test('a person row labels its username and role, and never repeats the name as t
 
 /** A43: cancelling a failed removal left its failure in the dialog for the next time it opened. */
 test('a failed removal, cancelled, does not greet the next attempt', async () => {
-  vi.spyOn(session, 'currentUser').mockReturnValue({ ...PEOPLE[0]!, username: 'rig' })
+  vi.spyOn(session, 'currentUser').mockReturnValue({ ...PEOPLE[0]!, username: 'rig', homeLibrary: null })
   renderPage()
   vi.stubGlobal(
     'fetch',

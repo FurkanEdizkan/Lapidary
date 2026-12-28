@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { DEFAULT_LIBRARY_ID } from '../lib/api'
+import { homeLibrary } from '../lib/session'
 import { strings } from '../lib/strings'
 import { Index, useGridWiring, validateGridSearch } from './index'
 import { fetchRelatedTags } from '../lib/tags'
@@ -66,7 +66,7 @@ function Related({ library, tag }: { library: LibraryId; tag: string }) {
     queryKey: ['tags-near', library, tag],
     queryFn: () => fetchRelatedTags(library, tag),
   })
-  const home = library === DEFAULT_LIBRARY_ID ? {} : { library }
+  const home = library === homeLibrary() ? {} : { library }
   return (
     <div className="mb-4">
       {near.isError ? (

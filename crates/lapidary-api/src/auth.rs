@@ -19,7 +19,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use lapidary_core::UserId;
+use lapidary_core::{LibraryId, UserId};
 use lapidary_db::{PgAccounts, PgPool, PgSettings, UserRow};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -66,17 +66,23 @@ pub struct SessionUser {
     pub username: String,
     pub display_name: Option<String>,
     pub is_admin: bool,
+    /// The library a page opens when it is not told one (H1): the person's own oldest. `None` only for somebody with
+    /// no library at all.
+    pub home_library: Option<LibraryId>,
 }
 
-impl From<&CurrentUser> for SessionUser {
-    fn from(user: &CurrentUser) -> Self {
-        Self {
-            id: user.id,
-            username: user.username.clone(),
-            display_name: user.display_name.clone(),
-            is_admin: user.is_admin,
-        }
-    }
+/// The person as the browser sees them, with the library they land in.
+async fn session_user(
+    accounts: &PgAccounts,
+    user: &CurrentUser,
+) -> Result<SessionUser, lapidary_db::DbError> {
+    Ok(SessionUser {
+        id: user.id,
+        username: user.username.clone(),
+        display_name: user.display_name.clone(),
+        is_admin: user.is_admin,
+        home_library: accounts.home_library(user.id).await?,
+    })
 }
 
 /// What the wizard needs before anybody has an account.
@@ -148,7 +154,7 @@ pub async fn require_user(State(db): State<PgPool>, mut request: Request, next: 
 /// because they can already see it. An id that names nothing at all is left to the handler, which
 /// answers it exactly as it always has. A path whose id is not a plain uuid is a 404 (A38), never let through.
 async fn scope(db: &PgPool, user: &CurrentUser, method: &Method, path: &str) -> Option<Response> {
-    use lapidary_core::{FolderId, LibraryId, PartId, RevisionId};
+    use lapidary_core::{FolderId, PartId, RevisionId};
     let mut segments = path.trim_start_matches('/').split('/');
     let (Some("api"), Some(kind), Some(id)) = (segments.next(), segments.next(), segments.next())
     else {
@@ -194,7 +200,7 @@ async fn scope(db: &PgPool, user: &CurrentUser, method: &Method, path: &str) -> 
 /// `Some` refusal when the library exists and is somebody else's.
 async fn library_refusal(
     parts: &lapidary_db::PgParts,
-    library: lapidary_core::LibraryId,
+    library: LibraryId,
     user: &CurrentUser,
 ) -> Result<Option<Response>, lapidary_db::DbError> {
     if parts.library_owner(library).await? == Some(user.id)
@@ -419,9 +425,13 @@ pub async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Resp
 
 /// `GET /api/session` — who is signed in, or the guard's own 401 or 409 for nobody.
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match who(state.db, &headers).await {
-        Ok(user) => Json(SessionUser::from(&user)).into_response(),
-        Err(refusal) => refusal,
+    let user = match who(state.db.clone(), &headers).await {
+        Ok(user) => user,
+        Err(refusal) => return refusal,
+    };
+    match session_user(&PgAccounts(state.db), &user).await {
+        Ok(session) => Json(session).into_response(),
+        Err(err) => internal_error(&err, "reading the session failed"),
     }
 }
 
@@ -517,7 +527,11 @@ async fn signed_in(accounts: &PgAccounts, user: &CurrentUser) -> Response {
     {
         return internal_error(&err, "starting a session failed");
     }
-    let mut response = Json(SessionUser::from(user)).into_response();
+    let session = match session_user(accounts, user).await {
+        Ok(session) => session,
+        Err(err) => return internal_error(&err, "reading the session failed"),
+    };
+    let mut response = Json(session).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
         cookie(&hex(&token), i64::from(SESSION_DAYS) * 86_400),

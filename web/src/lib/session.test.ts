@@ -24,11 +24,29 @@ test('the gate sends nobody to setup, a stranger to sign in, and asks once for a
   expect(await session.gate('/dashboard')).toBe(session.LOGIN_PATH)
 
   fetchMock.mockImplementation(async () =>
-    answer(200, { id: '01931b6e-0000-7000-8000-00000000a001', username: 'lena', displayName: null, isAdmin: true }),
+    answer(200, { id: '01931b6e-0000-7000-8000-00000000a001', username: 'lena', displayName: null, isAdmin: true, homeLibrary: null }),
   )
   expect(await session.gate('/')).toBeNull()
   expect(await session.gate('/tags')).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(3)
+})
+
+/** H1: a member opened the admin's library, the seeded one, and was told it does not exist. */
+test('a page opens the library the session names, and the seeded one only where nobody signed in', async () => {
+  const { DEFAULT_LIBRARY_ID } = await import('./api')
+  expect(session.homeLibrary()).toBe(DEFAULT_LIBRARY_ID)
+  const own = '0192a8f4-7c1e-7d40-9b3a-5e2f61c0e001'
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      answer(200, { id: '0192a8f4-7c1e-7d40-9b3a-5e2f61c0d812', username: 'ayse', displayName: 'Ayşe Kaya', isAdmin: false, homeLibrary: own }),
+    ),
+  )
+  expect(await session.gate('/')).toBeNull()
+  expect(session.homeLibrary()).toBe(own)
+  // Signed out, the next person's answer is asked for, not this one's kept.
+  session.forgetSession()
+  expect(session.homeLibrary()).toBe(DEFAULT_LIBRARY_ID)
 })
 
 test('an api answer that says the session ended sends the person to sign in', async () => {

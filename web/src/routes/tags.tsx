@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { DEFAULT_LIBRARY_ID } from '../lib/api'
+import { homeLibrary } from '../lib/session'
 import { strings } from '../lib/strings'
 import { HEADLINE, LEAD, STANDING } from '../components/Page'
 import { AppFrame } from '../components/AppFrame'
@@ -50,7 +50,7 @@ export const Route = createFileRoute('/tags')({
 function RouteComponent() {
   const { library, order } = Route.useSearch()
   return (
-    <TagsPage library={(library as LibraryId | undefined) ?? DEFAULT_LIBRARY_ID} order={order} />
+    <TagsPage library={(library as LibraryId | undefined) ?? homeLibrary()} order={order} />
   )
 }
 
@@ -85,7 +85,7 @@ export function TagsPage({ library, order }: { library: LibraryId; order?: 'name
           <div className="mt-6 flex flex-col items-start gap-4">
             <p className="max-w-[70ch] text-sm text-[var(--color-dim)]">{strings.tagIndex.none}</p>
             {/* An empty page is a way on, not only a sentence (A17's audit): the grid is where a model is tagged. */}
-            <Link to="/" search={library === DEFAULT_LIBRARY_ID ? {} : { library }} className={STANDING}>
+            <Link to="/" search={library === homeLibrary() ? {} : { library }} className={STANDING}>
               {strings.tagIndex.openModels}
             </Link>
           </div>
@@ -112,7 +112,7 @@ export function TagsPage({ library, order }: { library: LibraryId; order?: 'name
  */
 function Order({ library, order }: { library: LibraryId; order?: 'name' }) {
   const search = (next?: 'name') => ({
-    ...(library === DEFAULT_LIBRARY_ID ? {} : { library }),
+    ...(library === homeLibrary() ? {} : { library }),
     ...(next === undefined ? {} : { order: next }),
   })
   const quiet =
@@ -205,7 +205,7 @@ function TagRows({ library, tags }: { library: LibraryId; tags: readonly TagCoun
           <Link
             to="/tags/$tag"
             params={{ tag: value }}
-            search={library === DEFAULT_LIBRARY_ID ? {} : { library }}
+            search={library === homeLibrary() ? {} : { library }}
             className="ease-mechanical flex min-h-7 items-baseline justify-between gap-3 rounded-sm px-2 text-sm duration-[var(--duration-fast)] hover:bg-[var(--color-raised)] hover:text-[var(--color-bright)]"
           >
             <span className="min-w-0 break-words">{value}</span>

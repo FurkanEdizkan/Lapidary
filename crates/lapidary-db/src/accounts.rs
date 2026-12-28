@@ -5,7 +5,7 @@
 //! never reaches the database.
 
 use crate::DbError;
-use lapidary_core::UserId;
+use lapidary_core::{LibraryId, UserId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -184,6 +184,18 @@ impl PgAccounts {
             .await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// The library a person lands in (H1): their oldest own, in `PgParts::libraries`' order. The admin's is the seeded
+    /// one, which setup gives them; a member's is the "My models" made with their account.
+    pub async fn home_library(&self, user: UserId) -> Result<Option<LibraryId>, DbError> {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM library WHERE owner_id = $1 ORDER BY created_at, id LIMIT 1",
+        )
+        .bind(user.as_uuid())
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(id.map(LibraryId::from_uuid))
     }
 
     /// Whether this person's Import dialog starts with "fetch details" ticked (A2).
