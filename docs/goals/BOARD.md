@@ -206,6 +206,48 @@ write over a file; a backup restores on a fresh stack with the same parts, pictu
 how the install is configured; a part's creator is recorded at ingest, searchable and browsable; every archive in the
 corpus is visible.
 
+## Find it, filter it, tidy it (planned 2026-12-29)
+
+Owner, 2026-12-29: "plan a wave from the search and grid backlog." Decided in the same round:
+- **Several values per filter.** Several tags mean **all of them**; several formats, materials or creators mean **any
+  of them**.
+- **Tag spelling.** A new tag that differs only in capitals takes the **library's existing spelling**, and existing
+  pairs are merged by hand. This replaces "kept as written, capitals included".
+- **What search reaches.** It also reaches a model page's **title and description**, **custom-field text**, the
+  **files inside a pack**, and **category names**.
+
+Checked the same day on PG 18:
+- `simple` does not split paths on `/`, `_` or `-`.
+- A tsvector stops at 1 MiB.
+- A pack's words repeated 200 times would outrank a part's name, so Q2 stores them once each, capped.
+
+| Id | Goal | Wave | Kind | Depends on | Owns | Migrations | Status | Branch |
+|---|---|---|---|---|---|---|---|---|
+| [Q1](Q1.md) | The grid says how many, and Shared with me pages | 24 | Rust (small) + web | — | `GridFacets.total`, the grid's count line, `shared_with`'s paging, `routes/shared.tsx` | — | open | `feat/grid-total` |
+| [Q2](Q2.md) | Search reaches what you wrote down | 24 | Rust + web (small) | — | the `search` expression, `part.source_text` and `pack_words`, the one match fragment in `repo.rs`, the category-name arm | 0073 | open | `feat/search-reaches` |
+| [Q3](Q3.md) | Several values per filter, and choosing a tag keeps your place | 25 | Rust + web | Q1, Q2 | `FilterSearch`/`GridQuery` lists, the facets' tag-group exception, `saved_filter.search` lists, `validateGridSearch`, the tag click in `index.tsx` | 0074 | open | `feat/many-values` |
+| [Q4](Q4.md) | Tags you can tidy | 26 | Rust + web | Q3 | `PATCH /api/parts/{id}/tags`, the one-spelling lookup, `/tags/rename`, the bulk bar's tag actions, `tagTidy` strings block | — | open | `feat/tidy-tags` |
+
+**Order:** **Q1 ∥ Q2** → **Q3** → **Q4**. The shared files are handed on in this order:
+- `repo.rs`: the facets query Q1 → Q3, the match fragment Q2 → Q3, and the tag writers Q4;
+- `web/src/routes/index.tsx`: Q1 → Q3 → Q4;
+- `filters.rs` and `saved_filter`: Q3 → Q4.
+
+If Q2 is ready before Q1, the lead merges it first; Q1's total then counts through Q2's fragment.
+
+**Migration numbers:** 0073 Q2 · 0074 Q3.
+
+**Measured the same way as C1 and C2:** at about 20,000 parts on the check stack, against a same-day `main` baseline,
+because the corpus keeps changing.
+
+**Done when (the wave):**
+- the grid says how many parts match;
+- Shared with me pages past 500;
+- search finds a model by its page, its fields, its pack's files and its category;
+- every filter takes several values;
+- choosing a tag keeps a selection;
+- tags can be added in bulk, renamed and merged, and new ones keep one spelling.
+
 ## Backlog — recorded, not scheduled
 
 Each is a candidate goal for a later board; the source is `docs/ROADMAP.md`, a `ponytail:` comment, or the
@@ -213,12 +255,12 @@ Each is a candidate goal for a later board; the source is `docs/ROADMAP.md`, a `
 OCCT, `bin/lapidary`, quarantine, `write_manifest`, `measure.ts`) were dropped, and those H2 and H4 close are listed
 under them instead.
 
-- **Search and grid.** No hit count: `PartsPage` carries no total (`crates/lapidary-api/src/parts.rs:133`), the "50 of
+- **Search and grid** — scheduled as Q1–Q4 (2026-12-29), every item below. No hit count: `PartsPage` carries no total (`crates/lapidary-api/src/parts.rs:133`), the "50 of
   405" line open since A21. Search does not cover a source's title or description, category names, custom-field text
   or what is inside a pack (C1 adds the creator). One value per facet, no OR or multi-tag filter, no bulk tagging, no
   tag rename or merge (`dragon` and `Dragon` are two tags). Shared-with-me stops at 500 with no paging or notice
   (`crates/lapidary-api/src/people.rs:296`).
-- **Choosing a tag unmounts the grid** (P3, 2026-09-27): `/` and `/tags/{tag}` are two routes, so a selection in
+- **Choosing a tag unmounts the grid** — scheduled in Q3 (P3, 2026-09-27): `/` and `/tags/{tag}` are two routes, so a selection in
   progress is lost; it wants the selection lifted out of `routes/index.tsx`'s local state. Check it in a browser first.
 - **Categories:** re-parenting is refused for a reason M4 removed — the categories were directories
   (`crates/lapidary-api/src/folders.rs:201-215`); `PgFolders::reparent` exists.
@@ -231,7 +273,11 @@ under them instead.
 - **Ingest:** the parse budget is a fixed 1536 MiB while the CPU ceiling is a setting
   (`crates/lapidary-ingest/src/handler.rs:151`); a 3MF whose parts use different units is refused
   (`crates/lapidary-cad/src/tmf.rs:425`); a permanently failing file keeps one failure row (A33) but is parsed again
-  by every scan — a `refused` outcome keyed on (path, hash) would settle it.
+  by every scan — a `refused` outcome keyed on (path, hash) would settle it. From P1 (2026-12-28):
+  - A PAX record over 4 KiB is skipped, and its file is listed by its header's stand-in name. 64 KiB would do, because
+    the 16 MiB budget for names already bounds memory.
+  - Printables can't give packs yet.
+  - A pack whose download keeps timing out fails its page's import after the retries, even with the meshes in.
 - **Bundles:** ZIP64 past 4 GiB (`crates/lapidary-targets/src/bundle.rs:21`); an import's `created_at` becomes the
   import time.
 - **The stable file link needs a signed-in browser since A1** — the per-link download token is the recorded follow-up
