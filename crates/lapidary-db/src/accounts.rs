@@ -198,6 +198,30 @@ impl PgAccounts {
         Ok(id.map(LibraryId::from_uuid))
     }
 
+    /// This person's dashboard layout (H5), `None` until they change something.
+    pub async fn dashboard(&self, user: UserId) -> Result<Option<serde_json::Value>, DbError> {
+        let text: Option<Option<String>> =
+            sqlx::query_scalar("SELECT dashboard::text FROM app_user WHERE id = $1")
+                .bind(user.as_uuid())
+                .fetch_optional(&self.0)
+                .await?;
+        Ok(text.flatten().and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Keeps `layout` as this person's dashboard (H5). The caller has checked its shape and size.
+    pub async fn set_dashboard(
+        &self,
+        user: UserId,
+        layout: &serde_json::Value,
+    ) -> Result<(), DbError> {
+        sqlx::query("UPDATE app_user SET dashboard = $2::jsonb WHERE id = $1")
+            .bind(user.as_uuid())
+            .bind(layout.to_string())
+            .execute(&self.0)
+            .await?;
+        Ok(())
+    }
+
     /// Whether this person's Import dialog starts with "fetch details" ticked (A2).
     pub async fn fetch_details(&self, user: UserId) -> Result<bool, DbError> {
         Ok(

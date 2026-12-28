@@ -7,25 +7,26 @@ import {
   byKey,
   clampLimit,
   libraryOf,
+  defaultLayout,
+  loadLayout,
   nextKey,
-  readLayout,
   requestOf,
   resolve,
   sanitise,
+  saveLayout,
   widgetFrom,
-  writeLayout,
   type StoredLayout,
 } from './dashboard'
 import type { LibraryId, Widget } from './types'
 
 /**
- * The dashboard's one request, and the arrangement this browser remembers.
+ * The dashboard's one request, and the arrangement each person keeps (H5).
  *
  * Two things are load-bearing here and neither is visible on screen. The resolve route refuses a
  * body **whole**, with a 422 — no keys, more than 32, a repeated key, a widget it cannot parse —
- * so a single bad entry in `localStorage` would blank all twelve panels rather than its own.
- * That makes reading storage a trust boundary, and everything below the line is about what
- * survives it. The other is that there is exactly one request: the module has no timer and no
+ * so a single bad entry in a kept layout would blank all twelve panels rather than its own.
+ * That makes `sanitise` a trust boundary, for the account's layout and a browser's alike, and
+ * everything below the line is about what survives it. The other is that there is exactly one request: the module has no timer and no
  * per-widget call, which `components/dashboard/no-polling.test.ts` holds it to.
  */
 
@@ -154,14 +155,26 @@ test('a widget is built from loose fields, or refused', () => {
   expect(widgetFrom('storage')).toBeNull()
 })
 
-test('a fresh browser gets one group and no widgets, and asks for nothing', () => {
-  const layout = readLayout(GROUP)
-  expect(layout).toMatchObject({ version: DASHBOARD_VERSION, widgets: [] })
-  expect(layout.groups).toHaveLength(1)
-  expect(layout.groups[0]?.name).toBe(GROUP)
+/** The account's layout, and a `fetch` that answers what `loadLayout` asks. */
+function account(layout: unknown) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.includes('/api/dashboard/layout')) return { ok: true, status: 200, json: async () => ({ layout }) }
+      if (url.includes('/api/libraries')) return { ok: true, status: 200, json: async () => [{ id: LIBRARY, name: 'Fixtures' }] }
+      return { ok: true, status: 204, json: async () => null }
+    }),
+  )
+}
+
+test('nothing kept and nothing in this browser draws the default, with one group', async () => {
+  account(null)
+  const layout = await loadLayout(LIBRARY, GROUP)
+  expect(layout).toEqual(defaultLayout(LIBRARY, GROUP))
+  expect(layout.groups).toEqual([{ id: 'g1', name: GROUP }])
 })
 
-test('what was stored comes back, group and place and all', () => {
+test('what the account kept comes back, group and place and all', async () => {
   const stored: StoredLayout = {
     version: DASHBOARD_VERSION,
     groups: [{ id: 'g1', name: GROUP }],
@@ -178,35 +191,33 @@ test('what was stored comes back, group and place and all', () => {
       },
     ],
   }
-  writeLayout(stored)
-  expect(window.localStorage.getItem(DASHBOARD_KEY)).not.toBeNull()
-  expect(readLayout(GROUP)).toEqual(stored)
+  account(JSON.parse(JSON.stringify(stored)))
+  expect(await loadLayout(LIBRARY, GROUP)).toEqual(stored)
 })
 
 /**
  * **A board saved before the pivot still loads.** The duplicates widget is gone — the owner's
  * decision that duplicates are not a feature — out of the web first (R1) and out of Rust with the
  * rest of shape similarity (R3), and somebody's `localStorage` has one in it with a place on the
- * grid. The rule `localStorage` is held to here is the one it has always been held to: a widget
+ * grid. The rule a kept layout is held to here is the one it has always been held to: a widget
  * this build cannot read is dropped, and the rest of the board loads where it was.
  *
- * Through `readLayout` and not `widgetFrom`: the throw this guards against would happen later,
+ * Through `sanitise` and not `widgetFrom`: the throw this guards against would happen later,
  * when `registry[kind]` is indexed for a kind the table has no entry for, so the assertion has to
  * be that nothing with that kind comes *out* of the read.
  */
 test('a board saved with the duplicates widget loads without it, and keeps the rest', () => {
-  window.localStorage.setItem(
-    DASHBOARD_KEY,
-    JSON.stringify({
+  const read = sanitise(
+    {
       version: DASHBOARD_VERSION,
       groups: [{ id: 'g1', name: GROUP }],
       widgets: [
         { key: 'w1', widget: { kind: 'duplicates', library: LIBRARY }, group: 'g1', x: 0, y: 0, w: 4, h: 2 },
         { key: 'w2', widget: { kind: 'queue', library: LIBRARY }, group: 'g1', x: 4, y: 0, w: 4, h: 2 },
       ],
-    }),
+    },
+    GROUP,
   )
-  const read = readLayout(GROUP)
   expect(read.widgets.map((entry) => entry.key)).toEqual(['w2'])
   expect(read.widgets.map((entry) => entry.widget.kind)).toEqual(['queue'])
   expect(read.groups).toHaveLength(1)
@@ -217,31 +228,29 @@ test('a board saved with the duplicates widget loads without it, and keeps the r
  * rather than repaired — the same rule `preferences.ts` picked, and for the same reason.
  */
 test('a layout from another version is ignored, not guessed at', () => {
-  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify({ version: 2, groups: [], widgets: [{ key: 'w1' }] }))
-  expect(readLayout(GROUP).widgets).toEqual([])
+  expect(sanitise({ version: 2, groups: [], widgets: [{ key: 'w1' }] }, GROUP).widgets).toEqual([])
 })
 
-test('storage holding something that is not ours leaves an empty dashboard', () => {
-  window.localStorage.setItem(DASHBOARD_KEY, 'not json at all')
-  expect(readLayout(GROUP).widgets).toEqual([])
-  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify([1, 2, 3]))
-  expect(readLayout(GROUP).widgets).toEqual([])
+test('a browser holding something that is not a layout gets the default, and keeps what it holds', async () => {
+  account(null)
+  for (const held of ['not json at all', JSON.stringify([1, 2, 3]), JSON.stringify({ version: 2, widgets: [] })]) {
+    window.localStorage.setItem(DASHBOARD_KEY, held)
+    expect(await loadLayout(LIBRARY, GROUP)).toEqual(defaultLayout(LIBRARY, GROUP))
+    expect(window.localStorage.getItem(DASHBOARD_KEY)).toBe(held)
+  }
 })
 
 /**
  * The accessor itself throws in a private window or with site data blocked — it does not merely
  * come back empty. A dashboard that failed to render because somebody turned cookies off would be
- * a poor trade for remembering where a panel was.
+ * a poor trade for a layout this browser kept before H5.
  */
-test('a browser that refuses storage still opens the page', () => {
+test('a browser that refuses storage still opens the page', async () => {
+  account(null)
   vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
     throw new Error('blocked')
   })
-  vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
-    throw new Error('blocked')
-  })
-  expect(readLayout(GROUP).widgets).toEqual([])
-  expect(() => writeLayout({ version: DASHBOARD_VERSION, groups: [], widgets: [] })).not.toThrow()
+  expect(await loadLayout(LIBRARY, GROUP)).toEqual(defaultLayout(LIBRARY, GROUP))
 })
 
 /**
@@ -332,4 +341,52 @@ test('a stored widget becomes exactly the request for it', () => {
       libraryName: null,
     }),
   ).toEqual({ key: 'w1', widget: { kind: 'queue', library: LIBRARY } })
+})
+
+/**
+ * H5: every change is its own `PUT`, and a quick run of them — arrow keys, a resize — must not land out of order, or an
+ * older arrangement finishing last would be the one kept. Reading the layout waits for them as well, so leaving and
+ * coming straight back cannot read the arrangement from before the last change.
+ */
+test('saves go one after another, and reading the layout waits for them', async () => {
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  const sent: string[] = []
+  const board = (widgets: number): StoredLayout => ({
+    version: DASHBOARD_VERSION,
+    groups: [{ id: 'g1', name: GROUP }],
+    widgets: Array.from({ length: widgets }, (_, index) => ({
+      key: `w${index + 1}`,
+      widget: { kind: 'queue', library: LIBRARY },
+      group: 'g1',
+      x: 0,
+      y: index * 2,
+      w: 4,
+      h: 2,
+      libraryName: null,
+    })),
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        sent.push('GET')
+        return { ok: true, status: 200, json: async () => ({ layout: board(2) }) }
+      }
+      sent.push(`PUT ${(JSON.parse(String(init.body)) as StoredLayout).widgets.length}`)
+      if (sent.length === 1) await held
+      return { ok: true, status: 204, json: async () => null }
+    }),
+  )
+  const first = saveLayout(board(1))
+  const second = saveLayout(board(2))
+  const read = loadLayout(LIBRARY, GROUP)
+  await new Promise((done) => setTimeout(done, 10))
+  expect(sent).toEqual(['PUT 1'])
+  release()
+  await Promise.all([first, second])
+  expect((await read).widgets).toHaveLength(2)
+  expect(sent).toEqual(['PUT 1', 'PUT 2', 'GET'])
 })

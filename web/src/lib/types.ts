@@ -87,6 +87,8 @@ export type { Widget } from '../bindings/Widget'
 export type { WidgetRequest } from '../bindings/WidgetRequest'
 export type { WidgetResult } from '../bindings/WidgetResult'
 export type { WidgetValue } from '../bindings/WidgetValue'
+export type { CategoryCount } from '../bindings/CategoryCount'
+export type { DashboardLayout } from '../bindings/DashboardLayout'
 
 // P3's tag index (`crates/lapidary-api/src/tags.rs`). One contiguous block, appended the way G6's
 // and G5's were: this is still the one file that may import from `../bindings`, and P3.md does not

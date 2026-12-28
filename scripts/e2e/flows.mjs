@@ -167,10 +167,11 @@ const T = {
   usernameLabel: 'Username',
   passwordLabel: 'Password',
   signOut: 'Sign out',
-  // A member's first visit (H1): `strings.emptyLibrary.title`, the start of `strings.tagIndex.none`, `strings.dashboard.empty`.
+  // A member's first visit (H1): `strings.emptyLibrary.title`, the start of `strings.tagIndex.none`, and the default
+  // dashboard's random tile, `strings.dashboard.randomLabel` (H5), which only the default puts on a board.
   emptyLibrary: 'Nothing here yet',
   noTags: 'No model in this library is tagged yet.',
-  emptyDashboard: 'Nothing on this dashboard yet',
+  defaultDashboard: 'A few at random',
   loadMore: 'Load more',
   select: 'Select',
   order: 'Order',
@@ -1395,7 +1396,7 @@ const FLOWS = [
         for (const [path, words] of [
           ['/', T.emptyLibrary],
           ['/tags', T.noTags],
-          ['/dashboard', T.emptyDashboard],
+          ['/dashboard', T.defaultDashboard],
         ]) {
           await page.go(path, `document.querySelector('main') !== null`)
           const body = await page.settle(
@@ -1412,7 +1413,7 @@ const FLOWS = [
         expect(missing.length === 0, `as ayse, ${missing.length} request(s) answered 404: ${JSON.stringify(missing.slice(0, 3))}`)
         const hers = api.filter((a) => a.path.includes(home)).length
         expect(hers > 0, `no request named her library ${home}`)
-        return `ayse (${made.status === 201 ? 'made' : 'reused'}) lands in her own library on /, /tags and /dashboard; ${api.length} api answers, ${hers} naming hers, none 404`
+        return `ayse (${made.status === 201 ? 'made' : 'reused'}) lands in her own library on /, /tags and her default /dashboard; ${api.length} api answers, ${hers} naming hers, none 404`
       } finally {
         await page.send('Network.deleteCookies', { name: 'lapidary_session', url: args.web })
         if (process.env.LAPIDARY_E2E_COOKIE) {

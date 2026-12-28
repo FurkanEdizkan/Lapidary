@@ -4,6 +4,7 @@ import type { DrawnWidget, StoredWidget } from '../../lib/dashboard'
 import type { FacetKind, Widget, WidgetResult, WidgetValue } from '../../lib/types'
 import type { Limits, Size } from './layout'
 import {
+  CategoriesBody,
   FacetBody,
   InstanceStorageBody,
   PartsBody,
@@ -96,6 +97,22 @@ export const registry: { [K in DrawnWidget['kind']]: WidgetSpec<K> } = {
     fields: ['library'],
     body: (value) => <QueueBody value={value} />,
   },
+  random: {
+    label: strings.dashboard.randomLabel,
+    min: { w: 3, h: 2 },
+    max: { w: 8, h: 8 },
+    size: { w: 4, h: 4 },
+    fields: ['library', 'limit'],
+    body: (value) => <PartsBody parts={value} />,
+  },
+  categories: {
+    label: strings.dashboard.categoriesLabel,
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: 8 },
+    size: { w: 3, h: 4 },
+    fields: ['library', 'limit'],
+    body: (value) => <CategoriesBody categories={value} />,
+  },
 }
 
 /** The kinds in the order the Add menu offers them: the two cheapest first. */
@@ -142,6 +159,10 @@ export function drawValue(widget: DrawnWidget, value: WidgetValue): ReactNode {
       return registry.facet.body(pair.value, pair.widget)
     case 'queue':
       return registry.queue.body(pair.value, pair.widget)
+    case 'random':
+      return registry.random.body(pair.value, pair.widget)
+    case 'categories':
+      return registry.categories.body(pair.value, pair.widget)
   }
   // Exhaustive: another drawn kind makes `pair` something other than `never` here, and this line
   // is the second place — after the table above — that refuses to compile until it is drawn.

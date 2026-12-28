@@ -1,4 +1,6 @@
+import { fetchLibraries } from './api'
 import type {
+  DashboardLayout,
   LibraryId,
   ResolveRequest,
   ResolveResponse,
@@ -8,7 +10,7 @@ import type {
 } from './types'
 
 /**
- * The dashboard's one request, and the layout this browser remembers.
+ * The dashboard's one request, and the layout each person keeps on their account (H5).
  *
  * Its own module rather than more of `lib/api.ts`: one feature, one vocabulary, and here a rule
  * that has to be kept in one place. **The
@@ -19,14 +21,12 @@ import type {
  * changed. Neither is a timer. A test under `components/dashboard/` fails if
  * `refetchInterval` appears anywhere in this feature.
  *
- * **The layout is this browser's**, in `localStorage`, exactly as `preferences.ts` argues for
- * the grid's: there is no user table until Phase 8, so a column would make one operator's
- * arrangement everybody's and be wrong the day auth arrives. Every read and write is wrapped,
- * because `localStorage` does not merely come back empty in a private window — the accessor
- * throws.
+ * **The layout is the person's** (H5), on their account through `/api/dashboard/layout`. Until then it was this
+ * browser's, in `localStorage`, which gave two people on one browser each other's tiles; `loadLayout` moves such a
+ * layout to the account once.
  */
 
-/** Namespaced and versioned by shape, as `phase-6.md` fixes it: `lapidary.dashboard`, v1. */
+/** Where a browser kept its layout before H5, versioned by shape as `phase-6.md` fixed it: v1. Read once, to move it. */
 export const DASHBOARD_KEY = 'lapidary.dashboard'
 export const DASHBOARD_VERSION = 1
 
@@ -144,6 +144,8 @@ export function libraryOf(widget: DrawnWidget): LibraryId | null {
     case 'savedFilter':
     case 'facet':
     case 'queue':
+    case 'random':
+    case 'categories':
       return widget.library
   }
 }
@@ -194,6 +196,8 @@ export function widgetFrom(raw: unknown): DrawnWidget | null {
     case 'queue':
       return library === null ? null : { kind, library }
     case 'recent':
+    case 'random':
+    case 'categories':
       return library === null ? null : { kind, library, limit: clampLimit(raw.limit) }
     case 'savedFilter': {
       const filter = text(raw.filter)
@@ -220,35 +224,6 @@ function firstGroup(name: string): Group {
   return { id: 'g1', name }
 }
 
-/**
- * The stored layout, or an empty one.
- *
- * `defaultGroupName` comes from the caller rather than from `strings.ts`, so this module can
- * be read by a test without the string table and a locale change cannot rename a group
- * somebody is looking at — the name is stored the moment a dashboard is first written.
- */
-export function readLayout(defaultGroupName: string): StoredLayout {
-  let raw: unknown
-  try {
-    const stored = window.localStorage.getItem(DASHBOARD_KEY)
-    if (stored === null) return { version: DASHBOARD_VERSION, groups: [firstGroup(defaultGroupName)], widgets: [] }
-    raw = JSON.parse(stored)
-  } catch {
-    // Blocked, unavailable, or not JSON. An empty dashboard is the correct answer to all
-    // three, and none of them is worth a message.
-    return { version: DASHBOARD_VERSION, groups: [firstGroup(defaultGroupName)], widgets: [] }
-  }
-  return sanitise(raw, defaultGroupName)
-}
-
-/**
- * What survives a read: a version this shape understands, one group at least, unique keys,
- * every widget readable, and no more than the route will accept.
- *
- * A wrong `version` is not repaired. `preferences.ts` picked the same rule and said why: a
- * version names what the values *mean*, so a later shape can take `v2` and leave these
- * entries to be ignored rather than misread.
- */
 export function sanitise(raw: unknown, defaultGroupName: string): StoredLayout {
   const empty: StoredLayout = { version: DASHBOARD_VERSION, groups: [firstGroup(defaultGroupName)], widgets: [] }
   if (!isRecord(raw) || raw.version !== DASHBOARD_VERSION) return empty
@@ -286,13 +261,110 @@ export function sanitise(raw: unknown, defaultGroupName: string): StoredLayout {
   return { version: DASHBOARD_VERSION, groups, widgets }
 }
 
-export function writeLayout(layout: StoredLayout): void {
-  try {
-    window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify(layout))
-  } catch {
-    // Quota, a private window, or site data turned off. The arrangement still applies for
-    // this session — it simply will not be there next time, which is the whole of what is lost.
+/**
+ * What somebody sees before they have arranged anything (H5): their library's newest parts, a few at random, its
+ * categories, its tags, what it occupies and what the worker is doing with it. **Computed, never stored** until they
+ * change something, so a later release can improve it for everybody who never touched theirs.
+ */
+export function defaultLayout(library: LibraryId, defaultGroupName: string): StoredLayout {
+  const tile = (key: string, widget: DrawnWidget, x: number, y: number, w: number, h: number): StoredWidget => ({
+    key,
+    widget,
+    group: 'g1',
+    x,
+    y,
+    w,
+    h,
+    libraryName: null,
+  })
+  return {
+    version: DASHBOARD_VERSION,
+    groups: [firstGroup(defaultGroupName)],
+    widgets: [
+      tile('w1', { kind: 'recent', library, limit: MAX_LIMIT }, 0, 0, 4, 4),
+      tile('w2', { kind: 'random', library, limit: 8 }, 4, 0, 4, 4),
+      tile('w3', { kind: 'categories', library, limit: MAX_LIMIT }, 8, 0, 4, 4),
+      tile('w4', { kind: 'facet', library, facet: 'tag', limit: MAX_LIMIT }, 0, 4, 4, 4),
+      tile('w5', { kind: 'storage', library }, 4, 4, 4, 2),
+      tile('w6', { kind: 'queue', library }, 8, 4, 4, 2),
+    ],
   }
+}
+
+/** `GET /api/dashboard/layout`: the person's kept layout as the server holds it, or `null` while they have none. */
+async function fetchLayout(): Promise<unknown> {
+  await saving
+  const response = await fetch('/api/dashboard/layout')
+  if (!response.ok) throw new Error(`the dashboard layout answered ${response.status}`)
+  const answer = (await response.json()) as DashboardLayout | null
+  return answer === null || typeof answer !== 'object' ? null : (answer.layout ?? null)
+}
+
+/** The saves sent so far, one after another, so an older arrangement can never land last and be the one kept. */
+let saving: Promise<unknown> = Promise.resolve()
+
+/** `PUT /api/dashboard/layout`: keeps the arrangement on the person's account, after every save before it. */
+export function saveLayout(layout: StoredLayout): Promise<void> {
+  const sent = saving.then(async () => {
+    const response = await fetch('/api/dashboard/layout', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(layout),
+    })
+    if (!response.ok) throw new Error(`saving the dashboard layout answered ${response.status}`)
+  })
+  saving = sent.catch(() => undefined)
+  return sent
+}
+
+/**
+ * The arrangement this browser kept under `lapidary.dashboard` before H5, if it holds a version-1 layout. Every read
+ * is wrapped: `localStorage` throws in a private window rather than coming back empty.
+ */
+function browserLayout(defaultGroupName: string): StoredLayout | null {
+  try {
+    const stored = window.localStorage.getItem(DASHBOARD_KEY)
+    if (stored === null) return null
+    const raw: unknown = JSON.parse(stored)
+    return isRecord(raw) && raw.version === DASHBOARD_VERSION ? sanitise(raw, defaultGroupName) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The layout to draw, and how it came: the one the person keeps; else, once, the one this browser kept before
+ * layouts were per person, moved to their account; else the default.
+ *
+ * The move drops every widget about a library that is not theirs, because two people shared this browser's one key
+ * and the other's tiles would only say "No library with that id exists". When that leaves nothing about a library of
+ * theirs, the arrangement is somebody else's: it stays in the browser for them and this person gets the default. The
+ * browser's key is removed only after the server has kept the layout, so a move that failed is tried again next visit.
+ */
+export async function loadLayout(home: LibraryId, defaultGroupName: string): Promise<StoredLayout> {
+  const kept = await fetchLayout()
+  if (kept !== null) return sanitise(kept, defaultGroupName)
+  const browser = browserLayout(defaultGroupName)
+  if (browser === null) return defaultLayout(home, defaultGroupName)
+  const theirs = new Set((await fetchLibraries()).map((library) => library.id))
+  const moved: StoredLayout = {
+    ...browser,
+    widgets: browser.widgets.filter((stored) => {
+      const library = libraryOf(stored.widget)
+      return library === null || theirs.has(library)
+    }),
+  }
+  const somebodyElses =
+    moved.widgets.length < browser.widgets.length &&
+    !moved.widgets.some((stored) => libraryOf(stored.widget) !== null)
+  if (somebodyElses) return defaultLayout(home, defaultGroupName)
+  try {
+    await saveLayout(moved)
+    window.localStorage.removeItem(DASHBOARD_KEY)
+  } catch {
+    // Kept in this browser for the next visit to try again; drawn now regardless.
+  }
+  return moved
 }
 
 /**

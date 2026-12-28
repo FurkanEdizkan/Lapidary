@@ -5,10 +5,10 @@ import { homeLibrary } from '../lib/session'
 import {
   byKey,
   libraryOf,
-  readLayout,
+  loadLayout,
   requestOf,
   resolve,
-  writeLayout,
+  saveLayout,
   type StoredLayout,
 } from '../lib/dashboard'
 import { useAppEvents } from '../lib/events'
@@ -34,9 +34,8 @@ import { Board, settleAll } from '../components/dashboard/Board'
  * call, at most once a second**. A resync — a reconnect, or a subscriber the hub could not keep
  * up with — asks for everything, once.
  *
- * **The arrangement is this browser's**, in `localStorage` under `lapidary.dashboard`, version
- * 1, exactly as `phase-6.md` decided and `preferences.ts` already argues for the grid: there is
- * no user table until Phase 8, so a column would make one operator's dashboard everybody's.
+ * **The arrangement is the person's** (H5): read from their account once a visit, the default until they change
+ * something, and kept on their account with every change. A random tile holds still for the visit.
  */
 export const Route = createFileRoute('/dashboard')({
   component: RouteComponent,
@@ -56,12 +55,50 @@ function RouteComponent() {
 }
 
 export function DashboardPage({ library }: { library: LibraryId }) {
-  /**
-   * Read once, from this browser. Not a query: there is no server to ask, and re-reading
-   * `localStorage` on every render would let a second tab's arrangement replace one somebody is
-   * in the middle of dragging.
-   */
-  const [layout, setLayout] = useState<StoredLayout>(() => readLayout(strings.dashboard.defaultGroup))
+  /*
+    The layout, asked for once a visit and drawn only from this visit's answer: one cached from an earlier visit
+    predates that visit's changes, so it is not kept at all (`gcTime: 0`) and a failed read says so rather than
+    drawing it. The board then holds the layout as state, so nothing arriving later replaces one somebody is in the
+    middle of dragging.
+  */
+  const loaded = useQuery({
+    queryKey: ['dashboard', 'layout'],
+    queryFn: () => loadLayout(homeLibrary(), strings.dashboard.defaultGroup),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+    retry: false,
+  })
+  if (loaded.isFetchedAfterMount && loaded.data !== undefined) {
+    return <Arranged library={library} initial={loaded.data} />
+  }
+  return (
+    <AppFrame current="dashboard" library={library} skipTo={{ href: '#dashboard', label: strings.dashboard.title }}>
+      <title>{strings.titles.dashboard}</title>
+      <div id="dashboard">
+        <h2 className={HEADLINE}>{strings.dashboard.title}</h2>
+        <p className={LEAD}>{strings.dashboard.lead}</p>
+        {loaded.isError ? (
+          <section className={SECTION}>
+            <p role="alert" className="max-w-[70ch] text-sm text-[var(--color-dim)]">
+              {strings.dashboard.loadFailed}
+            </p>
+            <button type="button" className={`${STANDING} mt-4`} onClick={() => void loaded.refetch()}>
+              {strings.dashboard.retry}
+            </button>
+          </section>
+        ) : (
+          <p className="mt-6 text-xs text-[var(--color-muted)]">{strings.dashboard.loading}</p>
+        )}
+      </div>
+    </AppFrame>
+  )
+}
+
+function Arranged({ library, initial }: { library: LibraryId; initial: StoredLayout }) {
+  const [layout, setLayout] = useState<StoredLayout>(initial)
+  const [unsaved, setUnsaved] = useState(false)
 
   /**
    * The page's one request.
@@ -123,7 +160,7 @@ export function DashboardPage({ library }: { library: LibraryId }) {
   }
 
   /**
-   * A change to the arrangement: settled, written to this browser, and any widget that is new or
+   * A change to the arrangement: settled, kept on the account, and any widget that is new or
    * newly configured asked for.
    *
    * Every writer goes through here, which is why none of them works out a row: `settleAll` is
@@ -131,8 +168,11 @@ export function DashboardPage({ library }: { library: LibraryId }) {
    */
   const save = (next: StoredLayout) => {
     const settled = settleAll(next)
-    writeLayout(settled)
     setLayout(settled)
+    saveLayout(settled).then(
+      () => setUnsaved(false),
+      () => setUnsaved(true),
+    )
     /*
       Nothing to ask for when the board was empty **and nothing has ever answered**. The query is
       disabled with no widgets and becomes enabled by this same change, which resolves the whole
@@ -161,10 +201,13 @@ export function DashboardPage({ library }: { library: LibraryId }) {
     widget about the whole store, because a part added to any library moves those figures and
     there is no notification that says "the installation changed". One call for the lot.
   */
+  // A random tile holds still for the visit (H5): asked again on every change anywhere in its library, it would
+  // reshuffle under somebody reading it.
+  const stillForTheVisit = layout.widgets.filter((widget) => widget.widget.kind !== 'random')
   useAppEvents(
     (libraries) => {
       askFor(
-        layout.widgets
+        stillForTheVisit
           .filter((widget) => {
             const of = libraryOf(widget.widget)
             return of === null || libraries.has(of)
@@ -172,7 +215,7 @@ export function DashboardPage({ library }: { library: LibraryId }) {
           .map(requestOf),
       )
     },
-    () => askFor(layout.widgets.map(requestOf)),
+    () => askFor(stillForTheVisit.map(requestOf)),
   )
 
   /*
@@ -229,8 +272,13 @@ export function DashboardPage({ library }: { library: LibraryId }) {
           }} />
         )}
         {empty ? null : <AddGroup layout={layout} onLayout={save} />}
+        {unsaved ? (
+          <p role="alert" className="mt-6 max-w-[70ch] text-sm text-[var(--color-dim)]">
+            {strings.dashboard.saveFailed}
+          </p>
+        ) : null}
         {/* A note about the whole page, after it: Graphite at 12px, not a second lead (A17's audit). */}
-        <p className="mt-10 max-w-[70ch] text-xs text-[var(--color-muted)]">{strings.dashboard.perBrowser}</p>
+        <p className="mt-10 max-w-[70ch] text-xs text-[var(--color-muted)]">{strings.dashboard.perAccount}</p>
       </div>
     </AppFrame>
   )
