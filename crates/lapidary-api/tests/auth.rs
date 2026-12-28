@@ -292,3 +292,81 @@ async fn a_change_sent_from_another_site_is_refused_before_it_is_looked_at(pool:
         .expect("responds");
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+/// H1: the session says which library is the person's, so a member is not sent to the admin's.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_session_names_the_persons_own_library(pool: sqlx::PgPool) {
+    let code = lapidary_api::auth::prepare_setup(&pool)
+        .await
+        .expect("prepares")
+        .expect("a code");
+    let made = send(
+        &pool,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({
+            "code": code,
+            "username": "furkan",
+            "password": "correct horse battery",
+            "importLinks": false,
+            "importWorkers": 2
+        })),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    // The admin's is the seeded library, as before.
+    const SEEDED: &str = "01931b6e-0000-7000-8000-000000000001";
+    assert_eq!(made.body["homeLibrary"], SEEDED, "{}", made.body);
+    let admin = made.cookie.expect("signed in");
+    // And stays the seeded one, the oldest, after they make another.
+    let second = send(
+        &pool,
+        "POST",
+        "/api/libraries",
+        Some(&admin),
+        Some(json!({ "name": "Fixtures LP-3400" })),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.body);
+    assert_eq!(
+        send(&pool, "GET", "/api/session", Some(&admin), None)
+            .await
+            .body["homeLibrary"],
+        SEEDED
+    );
+
+    let person = send(
+        &pool,
+        "POST",
+        "/api/people",
+        Some(&admin),
+        Some(json!({ "username": "ayse", "displayName": "Ayşe Kaya", "password": "a long enough password" })),
+    )
+    .await;
+    assert_eq!(person.status, StatusCode::CREATED, "{}", person.body);
+    let own: String = sqlx::query_scalar(
+        "SELECT l.id::text FROM library l JOIN app_user u ON u.id = l.owner_id WHERE u.username = 'ayse'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("her library");
+
+    let signed = send(
+        &pool,
+        "POST",
+        "/api/session",
+        None,
+        Some(json!({ "username": "ayse", "password": "a long enough password" })),
+    )
+    .await;
+    assert_eq!(signed.status, StatusCode::OK, "{}", signed.body);
+    assert_eq!(signed.body["homeLibrary"], own.as_str());
+    let member = signed.cookie.expect("signed in");
+    assert_eq!(
+        send(&pool, "GET", "/api/session", Some(&member), None)
+            .await
+            .body["homeLibrary"],
+        own.as_str()
+    );
+}
