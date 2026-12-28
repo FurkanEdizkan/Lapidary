@@ -284,12 +284,40 @@ mkdir -p "$FAKE/bin" "$FAKE/chosen-models" "$FAKE/storage"
 cat > "$FAKE/bin/docker" <<'EOF'
 #!/bin/sh
 echo "CALLED: docker $*" >> "$FAKE/calls.log"
+fails() { grep -qx "$1" "$FAKE/fail" 2> /dev/null; }
+# `run` is install.sh's tar and sha256sum: done here on the host folders it mounts at /b and /to.
+if [ "$1" = run ]; then
+  b='' to='' name='' prev=''
+  for arg in "$@"; do
+    if [ "$prev" = -v ]; then
+      rest=${arg#*:}
+      case ${rest%%:*} in /b) b=${arg%%:*} ;; /to) to=${arg%%:*} ;; esac
+    fi
+    case $arg in /to/*) name=${arg#/to/} ;; esac
+    prev=$arg
+  done
+  case " $* " in
+    *" sha256sum "*) cd "$b" && exec sha256sum db.dump store.tar own.tar env ;;
+    *" -cf "*) : > "$to/$name"; exit 0 ;;
+    *" -xf "*) exit 0 ;;
+  esac
+  exit 1
+fi
 case " $* " in
   *" version "*) exit 0 ;;
   *" config --images "*) echo docker.io/library/postgres:18; exit 0 ;;
   *" config "*) cat "$FAKE/config.yaml"; exit 0 ;;
   *" up -d db "*) exit 0 ;;
-  *pg_isready*) exit 0 ;;
+  *" up -d --build "*) echo running > "$FAKE/app"; exit 0 ;;
+  *" ps -a --format "*) cat "$FAKE/app" 2> /dev/null; exit 0 ;;
+  *" ps -a -q app "*) [ ! -s "$FAKE/app" ] || echo 0f1e2d3c4b5a; exit 0 ;;
+  *" stop app "*) echo exited > "$FAKE/app"; exit 0 ;;
+  *" start app "*) echo running > "$FAKE/app"; exit 0 ;;
+  *" inspect "*) echo '"2026-12-28T09:00:00.000000000Z"'; exit 0 ;;
+  *" logs "*) cat "$FAKE/app.log"; exit 0 ;;
+  *pg_isready* | *createdb* | *dropdb*) exit 0 ;;
+  *pg_dump*) if fails pg_dump; then exit 1; fi; echo 'PGDMP'; exit 0 ;;
+  *pg_restore*) cat > /dev/null; if fails pg_restore; then exit 1; fi; exit 0 ;;
   *psql*)
     query=$(cat)
     case $query in
@@ -324,7 +352,8 @@ EOF
 }
 run_install() {
   : > "$FAKE/calls.log"
-  PATH="$FAKE/bin:$PATH" FAKE=$FAKE LAPIDARY_ENV_FILE=$FAKE/env "$ROOT/install.sh" "$@" > "$FAKE/out.txt" 2>&1
+  PATH="$FAKE/bin:$PATH" FAKE=$FAKE LAPIDARY_ENV_FILE=$FAKE/env LAPIDARY_BACKUP_DIR=$FAKE/backups \
+    "$ROOT/install.sh" "$@" > "$FAKE/out.txt" 2>&1
   echo $?
 }
 saved() { printf '%s' "$1" > "$FAKE/models_dir"; : > "$FAKE/store_dir"; }
@@ -357,6 +386,36 @@ for args in "nonsense" "restore" "backup a b" "upgrade now" "restore a --no"; do
     ok "install.sh $args: refused, nothing run"
   else no "install.sh $args was not refused before running anything"; cat "$FAKE/out.txt"; fi
 done
+
+echo "== install.sh restore: what a failure leaves"
+# A real backup first, made through the same pretend compose, so its checksums are right.
+mkdir -p "$FAKE/models"
+compose_config "$FAKE/models"; saved ''; : > "$FAKE/fail"; echo running > "$FAKE/app"
+if [ "$(run_install backup "$FAKE/taken")" = 0 ] && [ -f "$FAKE/taken/manifest.txt" ]; then
+  ok "a backup through the pretend compose"
+else no "a backup through the pretend compose"; cat "$FAKE/out.txt"; fi
+echo pg_dump > "$FAKE/fail"; echo running > "$FAKE/app"
+if [ "$(run_install restore "$FAKE/taken" --yes)" = 1 ] && grep -q 'did not finish, so nothing was changed' "$FAKE/out.txt" &&
+  ! grep -q dropdb "$FAKE/calls.log" && grep -q ' start app' "$FAKE/calls.log"; then
+  ok "a safety backup that fails stops the restore before dropdb, and the app is started again"
+else no "a safety backup that fails stops the restore before dropdb, and the app is started again"; cat "$FAKE/out.txt"; fi
+echo pg_restore > "$FAKE/fail"; echo running > "$FAKE/app"
+if [ "$(run_install restore "$FAKE/taken" --yes)" = 1 ] && grep -q 'did not restore.*before-restore --yes' "$FAKE/out.txt" &&
+  ! sed -n '/dropdb/,$p' "$FAKE/calls.log" | grep -q ' start app\| up -d --build'; then
+  ok "a database that fails to restore leaves the app stopped and names the backup taken first"
+else no "a database that fails to restore leaves the app stopped and names the backup taken first"; cat "$FAKE/out.txt"; fi
+: > "$FAKE/fail"
+# What the app logs, in colour as it does: a field is ESC[3m name ESC[0m ESC[2m = ESC[0m value.
+e=$(printf '\033')
+printf '%s\n' "${e}[2m2026-12-28T09:00:01Z${e}[0m ${e}[32m INFO${e}[0m ${e}[2mlapidary_server${e}[0m${e}[2m:${e}[0m nobody has an account yet: open Lapidary in a browser and enter this setup code ${e}[3msetup_code${e}[0m${e}[2m=${e}[0mK7QX-29MD" \
+  "${e}[2m2026-12-28T09:00:02Z${e}[0m ${e}[32m INFO${e}[0m ${e}[2mlapidary_server${e}[0m${e}[2m:${e}[0m Lapidary is at http://localhost:3001 ${e}[3mport${e}[0m${e}[2m=${e}[0m3001" > "$FAKE/app.log"
+compose_config "$FAKE/fresh/models"
+if [ "$(run_install)" = 0 ] && grep -q 'Lapidary is running: http://localhost:3001' "$FAKE/out.txt" &&
+  grep -q 'enter the setup code: K7QX-29MD' "$FAKE/out.txt"; then
+  ok "a first install prints the address and the setup code from the app's coloured log"
+else no "a first install prints the address and the setup code from the app's coloured log"; cat "$FAKE/out.txt"; fi
+if [ -d "$FAKE/fresh/models" ]; then ok "a models folder that is not there yet is made as you before compose would make it as root"
+else no "a models folder that is not there yet is made as you before compose would make it as root"; fi
 
 echo "== no bare compose call anywhere in the rig"
 # These greps read *code*, not prose. Every command this file names on purpose — the prunes it forbids,

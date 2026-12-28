@@ -1468,7 +1468,8 @@ cmd_roundtrip() {
   local backup=$run/backup
   mkdir -p "$run"
   # install.sh as an operator runs it, aimed at this project and its env file and nothing else.
-  local install=(env "${COMPOSE_UNSET[@]}" COMPOSE_PROJECT_NAME="$PROJECT" LAPIDARY_ENV_FILE="$ENVFILE" "$ROOT/install.sh")
+  local install=(env "${COMPOSE_UNSET[@]}" COMPOSE_PROJECT_NAME="$PROJECT" LAPIDARY_ENV_FILE="$ENVFILE"
+    LAPIDARY_BACKUP_DIR="$run" "$ROOT/install.sh")
   local paths
   paths=$("${install[@]}" paths) || die "install.sh paths failed (above)."
   printf '%s\n' "$paths" | sed 's/^/  /'
@@ -1532,16 +1533,9 @@ cmd_roundtrip() {
   compose start app > /dev/null 2>&1
   wait_for "$API/api/healthz" "the app, on an empty database" || die "the app did not start on an empty database"
 
-  local earlier
-  earlier=$(ls -1 "$ROOT/backups" 2> /dev/null || true)
   began=$SECONDS
   "${install[@]}" restore "$backup" --yes || die "install.sh restore failed (above)."
   note "restored in $((SECONDS - began)) s"
-  # The backup restore took of what was there first goes with this run, not into the checkout.
-  local made
-  for made in $(ls -1 "$ROOT/backups" 2> /dev/null); do
-    printf '%s\n' "$earlier" | grep -qx "$made" || mv "$ROOT/backups/$made" "$run/"
-  done
 
   wait_for "$API/api/healthz" "the app, after the restore" || die "the app did not come back after the restore"
   sign_in_rig

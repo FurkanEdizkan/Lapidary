@@ -12,7 +12,7 @@
 # setup code. Everything after that is in the browser. Run it again to rebuild and restart; an existing deploy/.env
 # is never overwritten.
 #
-# A backup never holds your own models, `_removed/`, or uploads still being sent, and nothing here ever runs
+# Backups go in backups/ here unless LAPIDARY_BACKUP_DIR names another folder. A backup never holds your own models, `_removed/`, or uploads still being sent, and nothing here ever runs
 # `down -v` or removes a volume. COMPOSE_PROJECT_NAME and LAPIDARY_ENV_FILE aim it at another installation of the
 # same checkout; the rig's round trip uses both.
 set -euo pipefail
@@ -37,6 +37,7 @@ else
 fi
 
 env=${LAPIDARY_ENV_FILE:-deploy/.env}
+backups=${LAPIDARY_BACKUP_DIR:-backups}
 dc() { "${compose[@]}" --env-file "$env" -f deploy/compose.yaml "$@"; }
 need_env() { [ -f "$env" ] || die "$env does not exist, so there is no installation here yet. Run ./install.sh first."; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -175,7 +176,7 @@ sums() { tool -v "$1:/b:ro" -w /b "$image" sha256sum db.dump store.tar own.tar e
 # first, it says so and goes on, or a lost disk would stand in the way of the restore that recovers from it.
 backup() {
   need_env
-  local dir=${1:-backups/lapidary-$(stamp)} mode=${2:-strict}
+  local dir=${1:-$backups/lapidary-$(stamp)} mode=${2:-strict}
   [ ! -e "$dir" ] || die "$dir is already there. Name another folder."
   db_up
   local store models level found
@@ -263,6 +264,10 @@ restore() {
     [ "$answer" = yes ] || die "nothing was changed."
   fi
 
+  # A restore stopped between dropdb and createdb leaves no database, and every later one, the way back included,
+  # would fail on it.
+  dc exec -T db sh -c 'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"' > /dev/null 2>&1 || true
+
   # The app stops once, before anything is copied, and stays stopped until the end: running, or restarting after a
   # failed start, it would write to the database between the backup below and the restore, or migrate it while
   # pg_restore runs. Global, because the trap reads it after a `die`.
@@ -271,10 +276,19 @@ restore() {
   trap '[ -z "$restore_app" ] || dc start app > /dev/null 2>&1 || true' EXIT
 
   local safety
-  safety="backups/lapidary-$(stamp)-before-restore"
+  safety="$backups/lapidary-$(stamp)-before-restore"
   say "First, a backup of what is there now."
-  # In a subshell, which keeps its own trap and globals.
-  (backup "$safety" lenient) || die "the backup of what is there now did not finish, so nothing was changed."
+  # In a subshell, which keeps its own trap and globals, and with `set -e` on inside it: bash turns it off for
+  # anything left of a `||`, so a failed pg_dump or tar would otherwise carry on, say "Backed up", and let dropdb run.
+  local taken_first
+  set +e
+  (
+    set -e
+    backup "$safety" lenient
+  )
+  taken_first=$?
+  set -e
+  [ "$taken_first" = 0 ] || die "the backup of what is there now did not finish, so nothing was changed."
   safety=$(absolute "$safety")
 
   # From here a failure leaves the app stopped: started on a half-restored database it would serve it, or build on it.
@@ -326,6 +340,12 @@ write_env() {
 start() {
   local url code
   say "Building and starting Lapidary with ${compose[0]}; the first build takes a few minutes."
+  # Made as you before compose would make them as root: a fresh checkout has neither models/ nor storage/, and the
+  # app takes over a root-owned models folder only when an older Lapidary made it.
+  local made
+  for made in "$(mount_source /var/lib/lapidary)" "$(mount_source /models)"; do
+    [ -z "$made" ] || mkdir -p "$made" 2> /dev/null || true
+  done
   dc up -d --build
   url=$(wait_for_address)
   code=$(app_logs --since "$(app_started)" | grep -o 'setup_code=[A-Z0-9-]*' | tail -1 | sed 's/setup_code=//') || true
@@ -346,7 +366,7 @@ start() {
 upgrade() {
   need_env
   local dir level
-  dir="backups/lapidary-$(stamp)-before-upgrade"
+  dir="$backups/lapidary-$(stamp)-before-upgrade"
   backup "$dir"
   level=$(sed -n 's/^schema=//p' "$dir/manifest.txt")
   start
