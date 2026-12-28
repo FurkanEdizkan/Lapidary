@@ -47,6 +47,33 @@ impl Default for WorkerConfig {
     }
 }
 
+/// Run `handling` while renewing the job's lease every third of it (P1), so a job that takes longer than one lease —
+/// a pack's download, a compressed tar listed — is not reclaimed and run again beside itself. A renewal that finds the
+/// lease gone is said and the job finishes anyway: its result is then a stale write, which the queue drops.
+async fn held<F: std::future::Future>(
+    jobs: &PgJobs,
+    job: &lapidary_db::JobRow,
+    worker_id: &str,
+    lease: Duration,
+    handling: F,
+) -> F::Output {
+    let mut every = tokio::time::interval(lease / 3);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The first tick is now, when the lease is fresh.
+    every.tick().await;
+    tokio::pin!(handling);
+    loop {
+        tokio::select! {
+            result = &mut handling => return result,
+            _ = every.tick() => match jobs.renew_lease(job.id, worker_id, lease).await {
+                Ok(true) => {}
+                Ok(false) => tracing::warn!(job = %job.id, kind = %job.kind, "this job's lease lapsed before it was renewed; another worker may run it too"),
+                Err(error) => tracing::warn!(%error, job = %job.id, "could not renew this job's lease; it is renewed again on the next tick"),
+            },
+        }
+    }
+}
+
 fn default_worker_id() -> String {
     let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "unknown".to_owned());
     format!("{host}-{}", std::process::id())
@@ -109,8 +136,9 @@ pub async fn run<H: JobHandler>(
             Ok(Some(job)) => {
                 let jobs = Arc::clone(&jobs);
                 let handler = Arc::clone(&handler);
+                let (worker_id, lease) = (config.worker_id.clone(), config.lease);
                 tokio::spawn(async move {
-                    let result = handler.handle(&job).await;
+                    let result = held(&jobs, &job, &worker_id, lease, handler.handle(&job)).await;
                     let outcome = next_state(result, job.attempts, job.max_attempts);
                     let recorded = match outcome {
                         Next::Complete(outcome) => jobs.complete(job.id, outcome).await,
