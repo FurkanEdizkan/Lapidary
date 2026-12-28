@@ -109,7 +109,7 @@ pub struct PartDetail {
     #[ts(type = "number | null")]
     pub stored_bytes: Option<u64>,
     pub compressed: Option<bool>,
-    /// What a pack holds (A13): a zip, 7z or rar kept as one item. `None` for a model.
+    /// What a pack holds (A13): a zip, 7z, rar or tar (P1) kept as one item. `None` for a model.
     pub pack: Option<PackContents>,
     /// The directory holding the part's file, relative to its root (`file_root`).
     ///
@@ -133,7 +133,8 @@ pub struct PartDetail {
 }
 
 /// A pack's contents (A13), read once at ingest from the archive's index: up to 5,000 entries and how many
-/// there are, or `unread` saying why there is no list (a RAR, an encrypted or unreadable index).
+/// there are, or `unread` saying why there is no list (a RAR, an encrypted or unreadable index). `partial` says why
+/// the list stops short (P1): a compressed tar read to its cap, or damaged part-way; `total` is then what was read.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -144,6 +145,8 @@ pub struct PackContents {
     pub total: u32,
     #[serde(default)]
     pub unread: Option<String>,
+    #[serde(default)]
+    pub partial: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

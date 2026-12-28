@@ -477,7 +477,7 @@ export const strings = {
     uploadFolder: 'Upload a folder',
     /** The Upload menu's two ways in (A10): files, archives among them, or a whole folder. */
     uploadFiles: 'Files…',
-    uploadFilesHint: 'stl, obj, 3mf, or a zip or 7z of them',
+    uploadFilesHint: 'stl, obj, 3mf, a zip or 7z of them, or a rar or tar kept whole',
     uploadAFolder: 'A folder…',
     uploadAFolderHint: 'Its subfolders become categories',
     /** A bundle exported from Lapidary, its parts and their history (Phase 4 slice 2). */
@@ -846,9 +846,10 @@ export const strings = {
     pack: {
       title: 'Inside this pack',
       count: (n: number) =>
-        n === 1
-          ? 'One file, read from the archive’s index.'
-          : `${n.toLocaleString('en-US')} files, read from the archive’s index.`,
+        n === 1 ? 'One file, listed from the archive.' : `${n.toLocaleString('en-US')} files, listed from the archive.`,
+      /** A list that stops short (P1): `n` is what was read, and the sentence beneath says why. */
+      atLeast: (n: number) =>
+        n === 1 ? 'At least one file, listed from the archive.' : `At least ${n.toLocaleString('en-US')} files, listed from the archive.`,
       more: (n: number) => `And ${n.toLocaleString('en-US')} more.`,
       inside: (folder: string) => `All in ${folder}/`,
       size: (value: number) => bytes(value),

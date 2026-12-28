@@ -13,12 +13,16 @@
 //! a re-scan: the same bytes are `skipped`, a changed file becomes the part's next revision, and the
 //! source row is not added twice.
 //!
-//! **Archives are skipped, named in the log.** A creator's pack (`.zip`, `.7z`, `.rar`) is P1's to
-//! open; a model with nothing else says so rather than importing nothing in silence.
+//! **A page's archive is a pack** (A13, P1): downloaded beside the meshes, filed as one part with its contents listed,
+//! described from the page like a mesh, and never unpacked. It is filed after the meshes, and one its site refuses (gone,
+//! paid, past 4 GiB) is named in the log rather than costing the meshes their import. Anything else is skipped and named
+//! in the log; a model with nothing to import says so rather than importing nothing in silence.
 
 use crate::handler::WorkerHandler;
 use lapidary_core::slug::slugify;
-use lapidary_core::{LibraryId, Outcome, is_model_file, source_format};
+use lapidary_core::{
+    LibraryId, Outcome, RevisionOrigin, is_model_file, is_pack_file, source_format,
+};
 use lapidary_db::{NewPartSource, PgCreators, PgParts, PgRevisions, PgSiteKeys};
 use lapidary_jobs::HandlerError;
 use lapidary_sites::{Site, SiteError, identify};
@@ -169,17 +173,19 @@ impl WorkerHandler {
             .await
             .map_err(classify)?;
 
-        let (meshes, skipped): (Vec<_>, Vec<_>) = model
+        let (meshes, rest): (Vec<_>, Vec<_>) = model
             .files
             .iter()
             .partition(|file| is_model_file(&file.name) && !is_cad(&file.name));
+        let (packs, skipped): (Vec<_>, Vec<_>) =
+            rest.into_iter().partition(|file| is_pack_file(&file.name));
         for file in &skipped {
-            tracing::info!(site = site.slug(), model = %model.id, file = %file.name, "not a mesh Lapidary reads; skipped");
+            tracing::info!(site = site.slug(), model = %model.id, file = %file.name, "not a mesh or an archive Lapidary reads; skipped");
         }
-        if meshes.is_empty() {
+        if meshes.is_empty() && packs.is_empty() {
             return Err(HandlerError::Permanent {
                 message: format!(
-                    "{} lists no STL, OBJ or 3MF file for “{}” — only {}. Download what it has and upload the meshes; a creator's archive is opened once packs are supported.",
+                    "{} lists no STL, OBJ or 3MF file, and no archive, for “{}” — only {}. Download what it has and upload the meshes.",
                     site.name(),
                     model.name,
                     if skipped.is_empty() {
@@ -206,7 +212,10 @@ impl WorkerHandler {
         );
         let imports = self.imports_dir(library).await?;
         let mut outcome = Outcome::Skipped;
-        for file in meshes {
+        let mut filed_any = false;
+        let has_meshes = !meshes.is_empty();
+        for file in meshes.into_iter().chain(packs) {
+            let pack = is_pack_file(&file.name);
             let source_path = format!("{folder}/{}", file.name.replace(['/', '\\'], "_"));
             let rel = format!("{imports}/{source_path}");
             let unwritten = |e: &dyn std::fmt::Display| HandlerError::Transient {
@@ -225,12 +234,31 @@ impl WorkerHandler {
             drop(dest);
             if let Err(refused) = fetched {
                 let _ = std::fs::remove_file(&tmp);
+                // A pack the site won't give leaves what was filed from the page filed.
+                if pack
+                    && (has_meshes || filed_any)
+                    && let HandlerError::Permanent { message } = &refused
+                {
+                    tracing::warn!(site = site.slug(), model = %model.id, file = %file.name, %message, "the page's archive was refused; its meshes are imported without it");
+                    continue;
+                }
                 return Err(refused);
             }
             let placed = inbox.place_or_reuse(&rel, tmp).map_err(|e| unwritten(&e))?;
-            let filed = self
-                .ingest_inbox(library, &placed.path, &source_path)
-                .await?;
+            let filed = if pack {
+                self.ingest_pack(
+                    library,
+                    &source_path,
+                    lapidary_core::FileRoot::Inbox,
+                    &placed.path,
+                    RevisionOrigin::Upload,
+                )
+                .await?
+            } else {
+                self.ingest_inbox(library, &placed.path, &source_path)
+                    .await?
+            };
+            filed_any = true;
             outcome = most_telling(outcome, filed);
             self.describe_from_page(library, &source_path, site, &model, &pictures)
                 .await;

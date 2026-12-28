@@ -50,6 +50,18 @@ async fn serve(stls: Value) -> String {
 /// The site, answering each download of a file with the next of `versions`, and the last for good.
 async fn serve_versions(stls: Value, versions: &'static [&'static [u8]]) -> String {
     let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    serve_with(stls, move |_| {
+        let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(versions[n.min(versions.len() - 1)].to_vec())
+    })
+    .await
+}
+
+/// The site, answering a download of file `id` with what `file` gives for it, and 404 when it gives nothing.
+async fn serve_with(
+    stls: Value,
+    file: impl Fn(&str) -> Option<Vec<u8>> + Clone + Send + Sync + 'static,
+) -> String {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .expect("port");
@@ -84,9 +96,14 @@ async fn serve_versions(stls: Value, versions: &'static [&'static [u8]]) -> Stri
         .route("/printables-media/{*path}", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], PICTURE) }))
         .route(
             "/files/{id}",
-            get(move || {
-                let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                async move { versions[n.min(versions.len() - 1)] }
+            get(move |axum::extract::Path(id): axum::extract::Path<String>| {
+                let answer = file(&id);
+                async move {
+                    match answer {
+                        Some(bytes) => bytes.into_response(),
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
             }),
         )
         .route("/thingiverse/{*path}", get(|_: HeaderMap| async { (StatusCode::UNAUTHORIZED, "{}").into_response() }))
@@ -323,13 +340,18 @@ async fn a_reimport_of_changed_bytes_keeps_the_first_revisions_file(pool: PgPool
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
 async fn a_model_with_no_mesh_or_a_site_with_no_key_is_refused_with_what_to_do(pool: PgPool) {
     let root = tempfile::tempdir().expect("temp dir");
-    let base = serve(json!([{"id": "1", "name": "go-cruise-pack.zip", "fileSize": 10}])).await;
+    let base = serve(json!([
+        {"id": "1", "name": "go-cruise-assembly.pdf", "fileSize": 10},
+        {"id": "2", "name": "Go-Cruise.f3d", "fileSize": 900}
+    ]))
+    .await;
     let worker = handler(&pool, root.path(), &base);
 
     match worker.handle(&job(PRINTABLES)).await {
         Err(HandlerError::Permanent { message }) => {
             assert!(
-                message.contains("no STL, OBJ or 3MF") && message.contains("go-cruise-pack.zip"),
+                message.contains("no STL, OBJ or 3MF file, and no archive")
+                    && message.contains("go-cruise-assembly.pdf, Go-Cruise.f3d"),
                 "{message}"
             );
         }
@@ -386,6 +408,40 @@ async fn a_model_with_no_mesh_or_a_site_with_no_key_is_refused_with_what_to_do(p
     }
 }
 
+/// A scan of the library, and every file it queues, handled.
+async fn scan_whole(worker: &WorkerHandler, pool: &PgPool) {
+    let batch = BatchId::new();
+    let walk = JobRow {
+        id: JobId::new(),
+        batch_id: batch,
+        library_id: seeded(),
+        kind: lapidary_core::JobPayload::SCAN_DIRECTORY.to_owned(),
+        payload: lapidary_core::JobPayload::ScanDirectory.to_json(),
+        attempts: 1,
+        max_attempts: 3,
+    };
+    worker.handle(&walk).await.expect("walks");
+    let queued: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind IN ('ingest_file', 'ingest_inbox')",
+    )
+    .bind(batch.as_uuid())
+    .fetch_all(pool)
+    .await
+    .expect("queued");
+    for (kind, payload) in queued {
+        let job = JobRow {
+            id: JobId::new(),
+            batch_id: batch,
+            library_id: seeded(),
+            kind,
+            payload,
+            attempts: 1,
+            max_attempts: 3,
+        };
+        worker.handle(&job).await.expect("files or skips");
+    }
+}
+
 /// A library that holds the whole models folder, where the inbox is too (A2's default), scans the owner's own
 /// `imports/` (A38). An imported model's files there — the current one, and since H2 the earlier revisions' beside it —
 /// are the imported part's, not parts of their own.
@@ -431,38 +487,7 @@ async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPo
             .await
             .expect("counts")
     };
-    let scan = || async {
-        let batch = BatchId::new();
-        let walk = JobRow {
-            id: JobId::new(),
-            batch_id: batch,
-            library_id: seeded(),
-            kind: lapidary_core::JobPayload::SCAN_DIRECTORY.to_owned(),
-            payload: lapidary_core::JobPayload::ScanDirectory.to_json(),
-            attempts: 1,
-            max_attempts: 3,
-        };
-        worker.handle(&walk).await.expect("walks");
-        let queued: Vec<(String, Value)> = sqlx::query_as(
-            "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind IN ('ingest_file', 'ingest_inbox')",
-        )
-        .bind(batch.as_uuid())
-        .fetch_all(&pool)
-        .await
-        .expect("queued");
-        for (kind, payload) in queued {
-            let job = JobRow {
-                id: JobId::new(),
-                batch_id: batch,
-                library_id: seeded(),
-                kind,
-                payload,
-                attempts: 1,
-                max_attempts: 3,
-            };
-            worker.handle(&job).await.expect("files or skips");
-        }
-    };
+    let scan = || scan_whole(&worker, &pool);
 
     // A model the owner put in their imports folder by hand is theirs to scan, which is what proves the walk reaches it.
     let by_hand = root
@@ -589,4 +614,154 @@ async fn two_sites_naming_one_maker_give_one_creator(pool: PgPool) {
             Some("Printables".to_owned())
         ]
     );
+}
+
+/// A zip of `entries`, as a creator's release is packed.
+fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        zip.write_all(bytes).expect("bytes");
+    }
+    zip.finish().expect("zipped").into_inner()
+}
+
+/// P1: a page's archive is a pack (A13) — one part, its contents listed from the archive, described from the page like
+/// a mesh — and is never unpacked: not when it is imported, and not when a whole-folder scan finds it saved over.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_pages_archive_is_one_pack_with_its_page_and_stays_one(pool: PgPool) {
+    owned_by_ayse(&pool).await;
+    let kit = zip_of(&[
+        ("Go-Cruise/Go-Cruise.stl", STL),
+        ("Go-Cruise/fitted (photo).webp", PICTURE),
+    ]);
+    let served = kit.clone();
+    let base = serve_with(
+        json!([{"id": "7", "name": "Go-Cruise kit (all parts).zip", "fileSize": kit.len()}]),
+        move |id| (id == "7").then(|| served.clone()),
+    )
+    .await;
+    let root = tempfile::tempdir().expect("temp dir");
+    let models = root.path().join("models");
+    let worker = WorkerHandler {
+        db: pool.clone(),
+        ingest_dir: models.clone(),
+        inbox_dir: models.clone(),
+        blob_root: root.path().to_path_buf(),
+        pause: None,
+        sites: Sites::local(&base),
+    };
+    lapidary_db::PgSources(pool.clone())
+        .add(seeded(), "", "folder", None, false, None)
+        .await
+        .expect("the whole folder");
+
+    assert_eq!(
+        worker.handle(&job(PRINTABLES)).await.expect("imports"),
+        Outcome::Ingested
+    );
+    let path = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise kit (all parts).zip";
+    let (part, name): (uuid::Uuid, String) =
+        sqlx::query_as("SELECT id, name FROM part WHERE source_path = $1")
+            .bind(path)
+            .fetch_one(&pool)
+            .await
+            .expect("the archive is one part");
+    assert_eq!(name, "Go-Cruise kit (all parts)");
+    let (format, contents): (String, serde_json::Value) = sqlx::query_as(
+        "SELECT f.format, r.contents FROM file f JOIN revision r ON r.id = f.revision_id WHERE r.part_id = $1",
+    )
+    .bind(part)
+    .fetch_one(&pool)
+    .await
+    .expect("its file");
+    assert_eq!(format, "zip");
+    assert_eq!(contents["total"], 2);
+    assert_eq!(contents["entries"][0]["path"], "Go-Cruise/Go-Cruise.stl");
+    let part = lapidary_core::PartId::from_uuid(part);
+    let parts = PgParts(pool.clone());
+    let sources = parts.part_sources(part).await.expect("sources");
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].external_id.as_deref(), Some("482910"));
+    let pictures: i64 = sqlx::query_scalar("SELECT count(*) FROM part_image WHERE part_id = $1")
+        .bind(part.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .expect("pictures");
+    assert_eq!(pictures, 2, "the page's pictures");
+    let creator: Option<String> = sqlx::query_scalar("SELECT creator_name FROM part WHERE id = $1")
+        .bind(part.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .expect("creator");
+    assert_eq!(creator.as_deref(), Some("3Diocrity"));
+
+    // A scan leaves it to its part; saved over in place, it is that part's next revision, and still one pack.
+    scan_whole(&worker, &pool).await;
+    let in_inbox = models.join("imports/ayse").join(path);
+    std::fs::write(
+        &in_inbox,
+        zip_of(&[
+            ("Go-Cruise/Go-Cruise.stl", STL_V2),
+            ("Go-Cruise/Go-Cruise lever.stl", CUBE),
+            ("Go-Cruise/README.txt", b"Print in PETG."),
+        ]),
+    )
+    .expect("saved over");
+    scan_whole(&worker, &pool).await;
+    let (parts_now, revisions, total): (i64, i64, serde_json::Value) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM part), \
+                (SELECT count(*) FROM revision WHERE part_id = $1), \
+                (SELECT r.contents->'total' FROM revision r WHERE r.part_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT 1)",
+    )
+    .bind(part.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .expect("counts");
+    assert_eq!(
+        (parts_now, revisions, total),
+        (1, 2, json!(3)),
+        "never unpacked"
+    );
+}
+
+/// P1: an archive refused by its site (gone, paid, too large) does not cost the page's meshes their import; it is named in
+/// the log. A page with only an archive that is refused fails as a page with nothing to import does.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn an_archive_its_site_refuses_leaves_the_pages_meshes_imported(pool: PgPool) {
+    let base = serve_with(
+        json!([
+            {"id": "1", "name": "Go-Cruise.stl", "fileSize": STL.len()},
+            {"id": "gone", "name": "Go-Cruise kit.zip", "fileSize": 4096}
+        ]),
+        |id| (id == "1").then(|| STL.to_vec()),
+    )
+    .await;
+    let root = tempfile::tempdir().expect("temp dir");
+    let worker = handler(&pool, root.path(), &base);
+    assert_eq!(
+        worker
+            .handle(&job(PRINTABLES))
+            .await
+            .expect("imports the mesh"),
+        Outcome::Ingested
+    );
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM part")
+        .fetch_all(&pool)
+        .await
+        .expect("parts");
+    assert_eq!(names, ["Go-Cruise"]);
+
+    let base = serve_with(
+        json!([{"id": "gone", "name": "Go-Cruise kit.zip", "fileSize": 4096}]),
+        |_| None,
+    )
+    .await;
+    let worker = handler(&pool, root.path(), &base);
+    assert!(matches!(
+        worker.handle(&job(PRINTABLES)).await,
+        Err(HandlerError::Permanent { .. })
+    ));
 }

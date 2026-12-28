@@ -117,6 +117,19 @@ test('cards arrive once: a refetch of the same parts does not replay it, a new p
   expect(only?.textContent).toContain(VEE.name)
 })
 
+/** A pack's card (A13) says its size in place of figures, a tar's (P1) as a zip's. */
+test("a pack's card shows its size, a tar's as much as a zip's", async () => {
+  const release = card('01931b6e-0000-7000-8000-0000000b0004', 'Voron 2.4 (r2) spares', {
+    sourceFormat: 'tar.xz',
+    sourceBytes: 3_482_112,
+    triangleCount: null,
+    approximate: false,
+  } as Partial<PartCard>)
+  await renderGrid([release])
+  const tile = screen.getByRole('article', { name: release.name })
+  expect(within(tile).getByText(strings.parts.pack(3_482_112))).toBeTruthy()
+})
+
 /** A slug has no spaces, so without break opportunities it wraps mid-word. */
 test('a name breaks after its separators and reads exactly as before', () => {
   const { container } = render(<span>{breakable('flange-dn40_lp.3310-02')}</span>)

@@ -279,7 +279,7 @@ fn belongs_to(path: &str, owner: &str) -> bool {
 /// guessing from the first non-comment line. The extension is also what an operator sees
 /// in the directory, so a file that is skipped is skipped for a reason they can see.
 ///
-/// A pack (A13) — a zip, 7z or rar — is a candidate too: it becomes one part, kept packed.
+/// A pack (A13) — a zip, 7z, rar or tar (P1) — is a candidate too: it becomes one part, kept packed.
 fn is_model_candidate(path: &FsPath) -> bool {
     path.is_file()
         && path

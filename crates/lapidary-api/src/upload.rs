@@ -42,8 +42,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use lapidary_core::{
-    ARCHIVE_EXTENSIONS, BlobHash, CAD_FORMATS, JobPayload, LibraryId, MESH_EXTENSIONS, cad_refusal,
-    path_escapes, source_format,
+    BlobHash, CAD_FORMATS, JobPayload, LibraryId, MESH_EXTENSIONS, cad_refusal, path_escapes,
+    source_format,
 };
 use lapidary_db::{PgBlobs, PgParts, StoredBlobRow};
 use lapidary_storage::{DerivativeStore, InboxWriter, StorageError};
@@ -159,9 +159,9 @@ pub struct ChunkQuery {
 /// one. If there is not, there is nothing to transfer and the refusal comes before the bytes do.
 fn refuse_b_rep(manifest: &UploadManifest) -> Option<Response> {
     if manifest.files.iter().any(|file| {
-        let format = source_format(&file.path);
-        // An archive is opened by its job (A10), so it is something to take too.
-        MESH_EXTENSIONS.contains(&format.as_str()) || ARCHIVE_EXTENSIONS.contains(&format.as_str())
+        // An archive is opened by its job (A10), and any other pack kept whole (A13, P1), so each is something to take.
+        MESH_EXTENSIONS.contains(&source_format(&file.path).as_str())
+            || lapidary_core::is_pack_file(&file.path)
     }) {
         return None;
     }

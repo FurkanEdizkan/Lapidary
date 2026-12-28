@@ -807,13 +807,11 @@ pub fn move_to_removed(
     })
 }
 
-/// `uploads/brackets/bracket.stl` as `uploads/brackets/bracket (n).stl`.
+/// `uploads/brackets/bracket.stl` as `uploads/brackets/bracket (n).stl`, and `kit.tar.xz` as `kit (n).tar.xz`.
 fn alternative(rel: &str, n: u32) -> String {
     let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
-        _ => (name, String::new()),
-    };
+    let stem = lapidary_core::without_format(name);
+    let ext = &name[stem.len()..];
     let named = format!("{stem} ({n}){ext}");
     if dir.is_empty() {
         named
@@ -1167,5 +1165,10 @@ mod tests {
         assert_eq!(alternative("b.3mf", 3), "b (3).3mf");
         assert_eq!(alternative("uploads/README", 2), "uploads/README (2)");
         assert_eq!(alternative("uploads/.hidden", 2), "uploads/.hidden (2)");
+        // Both of a tar's extensions stay after the number, or it would stop being a pack (P1).
+        assert_eq!(
+            alternative("imports/ayse/voron 2.4 (r2).tar.xz", 2),
+            "imports/ayse/voron 2.4 (r2) (2).tar.xz"
+        );
     }
 }

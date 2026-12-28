@@ -23,7 +23,7 @@ pub use measurement::{MeasurementProvenance, MeshMeasurements, Provenance, Topol
 pub use part::{
     ARCHIVE_EXTENSIONS, CAD_FORMATS, FileRoot, MESH_EXTENSIONS, PACK_EXTENSIONS, PartSummary,
     RevisionOrigin, cad_refusal, is_ignored, is_model_file, is_pack_file, path_escapes,
-    source_format,
+    source_format, without_format,
 };
 
 #[cfg(test)]

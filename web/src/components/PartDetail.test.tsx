@@ -233,6 +233,7 @@ test('a pack lists what is inside it and offers no view and no export', async ()
       ],
       total: 3,
       unread: null,
+      partial: null,
     },
   }
   render(
@@ -252,7 +253,7 @@ test('a pack lists what is inside it and offers no view and no export', async ()
   const wrapped = castigator.pack!.entries.map((e) => ({ ...e, path: `TCAA3002 Castigator/${e.path}` }))
   render(
     <QueryClientProvider client={client}>
-      <Detail part={{ ...castigator, pack: { entries: wrapped, total: 2, unread: null } }} />
+      <Detail part={{ ...castigator, pack: { entries: wrapped, total: 2, unread: null, partial: null } }} />
     </QueryClientProvider>,
   )
   expect(await screen.findByText(strings.detail.pack.inside('TCAA3002 Castigator'))).toBeTruthy()
@@ -262,10 +263,23 @@ test('a pack lists what is inside it and offers no view and no export', async ()
   const unread = 'RAR archives aren’t opened, so what is inside isn’t listed.'
   render(
     <QueryClientProvider client={client}>
-      <Detail part={{ ...castigator, sourceFormat: 'rar', pack: { entries: [], total: 0, unread } }} />
+      <Detail part={{ ...castigator, sourceFormat: 'rar', pack: { entries: [], total: 0, unread, partial: null } }} />
     </QueryClientProvider>,
   )
   expect(await screen.findByText(unread)).toBeTruthy()
+  cleanup()
+  // A compressed tar read to its cap (P1): what was read, counted as "at least", and why it stops there.
+  const partial =
+    'Only the first 2 GB of this archive, decompressed, were read to list it, so the list stops after 2 file(s). The archive itself is whole, and downloads as it is.'
+  render(
+    <QueryClientProvider client={client}>
+      <Detail part={{ ...castigator, sourceFormat: 'tar.xz', pack: { ...castigator.pack!, total: 2, partial } }} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(partial)).toBeTruthy()
+  expect(screen.getByText('Supported/castigator-body.stl')).toBeTruthy()
+  expect(screen.getByText(strings.detail.pack.atLeast(2))).toBeTruthy()
+  expect(screen.queryByText(strings.detail.pack.count(2))).toBeNull()
   vi.unstubAllGlobals()
 })
 

@@ -191,12 +191,34 @@ pub fn path_escapes(source_path: &str) -> bool {
 /// An extension the kernel has no parser for reaches `process` and comes back as a
 /// per-file `Permanent` failure naming the format; the scan admits only `stl`, `obj` and
 /// `3mf`, so that path is reachable today only through an upload or a hand-written job.
+///
+/// A compressed tar is named by both its extensions (P1): `tar.gz`, `tar.xz`.
 pub fn source_format(source_path: &str) -> String {
-    std::path::Path::new(source_path)
+    let path = std::path::Path::new(source_path);
+    let ext = path
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or("")
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    let tarred = path
+        .file_stem()
+        .and_then(|stem| std::path::Path::new(stem).extension())
+        .is_some_and(|inner| inner.eq_ignore_ascii_case("tar"));
+    if tarred && matches!(ext.as_str(), "gz" | "xz") {
+        format!("tar.{ext}")
+    } else {
+        ext
+    }
+}
+
+/// A name without its format's extension (P1): `kit.tar.xz` is `kit`, never `kit.tar`. A name with no extension, or
+/// that is all extension, is itself.
+pub fn without_format(name: &str) -> &str {
+    let format = source_format(name);
+    match name.len().checked_sub(format.len() + 1) {
+        Some(end) if !format.is_empty() && end > 0 => &name[..end],
+        _ => name,
+    }
 }
 
 /// The extensions a mesh arrives with, lowercase. The scan, the upload's formats and the agent that
@@ -208,19 +230,12 @@ pub const ARCHIVE_EXTENSIONS: [&str; 2] = ["zip", "7z"];
 
 /// A **pack** (A13): an archive kept in the library as one item, read where it is, never unpacked or drawn.
 /// A scan and the Import browser take these beside the model files; an upload still opens a zip or 7z
-/// (`ARCHIVE_EXTENSIONS`).
-pub const PACK_EXTENSIONS: [&str; 3] = ["zip", "7z", "rar"];
+/// (`ARCHIVE_EXTENSIONS`), and keeps the others as packs. The tars are P1's, spelt as [`source_format`] spells them.
+pub const PACK_EXTENSIONS: [&str; 6] = ["zip", "7z", "rar", "tar", "tar.gz", "tar.xz"];
 
-/// Whether a file's name makes it a pack, by its extension in any case.
+/// Whether a file's name makes it a pack, by its format in any case.
 pub fn is_pack_file(name: &str) -> bool {
-    std::path::Path::new(name)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            PACK_EXTENSIONS
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
+    PACK_EXTENSIONS.contains(&source_format(name).as_str())
 }
 
 /// The B-rep extensions this library refuses by name, lowercase.
@@ -305,7 +320,44 @@ mod path_tests {
 
 #[cfg(test)]
 mod format_tests {
-    use super::is_model_file;
+    use super::{is_model_file, is_pack_file, source_format, without_format};
+
+    #[test]
+    fn a_tar_is_a_pack_by_both_its_extensions() {
+        // P1: the corpus names its releases like this, spaces and parentheses included.
+        assert_eq!(source_format("Voron 2.4 (r2) release.tar.xz"), "tar.xz");
+        assert_eq!(source_format("kits/Esun PLA+ (spools).TAR.GZ"), "tar.gz");
+        assert_eq!(source_format("bed-clips.tar"), "tar");
+        // An `.xz` or `.gz` that isn't a tar is neither a tar nor a pack.
+        assert_eq!(source_format("bracket-lp-1042-03.stl.xz"), "xz");
+        for pack in [
+            "Voron 2.4 (r2) release.tar.xz",
+            "Esun PLA+ (spools).TAR.GZ",
+            "bed-clips.tar",
+            "voron spares (2).zip",
+            "nuns.RAR",
+        ] {
+            assert!(is_pack_file(pack), "{pack}");
+        }
+        for not in [
+            "bracket-lp-1042-03.stl.xz",
+            "notes.gz",
+            "tar",
+            "release.tar.bz2",
+        ] {
+            assert!(!is_pack_file(not), "{not}");
+        }
+        assert_eq!(
+            without_format("Voron 2.4 (r2) release.tar.xz"),
+            "Voron 2.4 (r2) release"
+        );
+        assert_eq!(
+            without_format("site/maker/bracket-lp-1042-03.STL"),
+            "site/maker/bracket-lp-1042-03"
+        );
+        assert_eq!(without_format(".stl"), ".stl");
+        assert_eq!(without_format("README"), "README");
+    }
 
     #[test]
     fn a_model_file_is_known_by_its_extension_in_any_case() {
