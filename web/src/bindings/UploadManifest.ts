@@ -6,4 +6,9 @@ import type { UploadFile } from "./UploadFile";
  * are the same question asked before and after the transfer — so they take the same
  * type rather than two that must be kept in step.
  */
-export type UploadManifest = { files: Array<UploadFile>, };
+export type UploadManifest = { files: Array<UploadFile>, 
+/**
+ * Who made these, when the person said (C1): given to each part the upload files that has no creator. Only the
+ * commit reads it.
+ */
+creator?: string, };

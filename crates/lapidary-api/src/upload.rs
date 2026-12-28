@@ -92,6 +92,7 @@ pub struct UploadManifest {
     /// Who made these, when the person said (C1): given to each part the upload files that has no creator. Only the
     /// commit reads it.
     #[serde(default)]
+    #[ts(optional)]
     pub creator: Option<String>,
 }
 

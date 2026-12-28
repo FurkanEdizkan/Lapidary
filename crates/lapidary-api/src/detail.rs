@@ -56,6 +56,9 @@ pub struct PartDetail {
     pub rev_label: String,
     pub name: String,
     pub part_number: Option<String>,
+    /// Who made it, as the owner's creator is spelt (C1). `None` is shown as "not recorded", never blocking anything;
+    /// a person the part is shared with reads the owner's name as text.
+    pub creator: Option<String>,
     /// The tags a person gave the part, in their order. Empty when nobody has.
     pub tags: Vec<String>,
     /// What the part is made of: what a person typed, or else what its file states. The materials
@@ -229,6 +232,7 @@ fn to_detail(row: PartDetailRow) -> PartDetail {
         rev_label: row.rev_label,
         name: row.name,
         part_number: row.part_number,
+        creator: row.creator,
         tags: row.tags,
         materials: row.materials,
         materials_typed: row.materials_typed,

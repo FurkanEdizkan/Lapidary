@@ -3,4 +3,4 @@
 /**
  * An added file or folder, as the Import dialog shows it.
  */
-export type LibrarySource = { id: string, path: string, isFolder: boolean, pageUrl: string | null, fetchDetails: boolean, };
+export type LibrarySource = { id: string, path: string, isFolder: boolean, pageUrl: string | null, fetchDetails: boolean, creator: string | null, };

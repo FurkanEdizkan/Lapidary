@@ -12,4 +12,8 @@ pageUrl: string | null,
 /**
  * Fetch the page's details for every part found under it.
  */
-fetchDetails: boolean, };
+fetchDetails: boolean, 
+/**
+ * Who made what is under it (C1): given to every part filed from it that has no creator.
+ */
+creator?: string, };

@@ -99,6 +99,7 @@ pub struct NewSourceRequest {
     pub fetch_details: bool,
     /// Who made what is under it (C1): given to every part filed from it that has no creator.
     #[serde(default)]
+    #[ts(optional)]
     pub creator: Option<String>,
 }
 

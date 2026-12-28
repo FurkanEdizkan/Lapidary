@@ -5,6 +5,7 @@
 mod added;
 pub mod auth;
 mod blob;
+mod creator;
 mod dashboard;
 mod densities;
 mod derive;
@@ -332,6 +333,8 @@ fn guarded(db: PgPool) -> Router<AppState> {
         )
         // The tags a person gives a part, the whole list in one write.
         .route("/api/parts/{id}/tags", axum::routing::put(tags::set))
+        // Who made a part, resolved among its owner's creators (C1).
+        .route("/api/parts/{id}/creator", axum::routing::put(creator::set))
         // What a part is made of, typed over what its file states. `PUT` with an empty list
         // says the part holds none, which is a different thing from never having been told:
         // `DELETE` is what hands the part back to its file. See `tags.rs`.

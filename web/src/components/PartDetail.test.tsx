@@ -35,6 +35,7 @@ const BRACKET: PartDetail = {
   revLabel: '1',
   name: 'angle-bracket-60x60x40-lp-9004-00',
   partNumber: null,
+  creator: null,
   tags: [],
   materials: [],
   materialsTyped: false,

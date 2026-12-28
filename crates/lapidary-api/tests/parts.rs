@@ -1884,3 +1884,121 @@ fn urlencoding(tag: &str) -> String {
         })
         .collect()
 }
+
+/// One request through the signed-in router, answering status and JSON (`null` for an empty body).
+async fn send_json(
+    pool: sqlx::PgPool,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let response = router(AppState {
+        db: pool,
+        blob_root: blob_root(),
+        upload_dir: std::path::PathBuf::from("/nonexistent-upload-dir"),
+        host_storage_root: None,
+        ingest_dir: std::path::PathBuf::from("/nonexistent-ingest"),
+        inbox_dir: std::path::PathBuf::from("/nonexistent-inbox"),
+        host_ingest_root: None,
+        host_inbox_root: None,
+        touches: Default::default(),
+    })
+    .oneshot(
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .expect("request builds"),
+    )
+    .await
+    .expect("router responds");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .expect("body reads");
+    let json = if bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&bytes).expect("body is JSON")
+    };
+    (status, json)
+}
+
+/// C1, through the API: a creator set on one part by any spelling is the owner's one creator, its kept name comes
+/// back and shows on the part page, a search for it finds the part, and `null` clears it.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_creator_set_through_the_api_is_kept_shown_and_found(pool: sqlx::PgPool) {
+    seed_part(&pool, library(), 0xc1, "knight-lancer-32mm").await;
+    seed_part(&pool, library(), 0xc2, "knight-base-32mm").await;
+    let (_, page) = get_page_with(pool.clone(), "").await;
+    let ids: Vec<String> = page["parts"]
+        .as_array()
+        .expect("parts")
+        .iter()
+        .map(|part| part["id"].as_str().expect("an id").to_owned())
+        .collect();
+    let (lancer, base) = (&ids[0], &ids[1]);
+
+    let (status, kept) = send_json(
+        pool.clone(),
+        "PUT",
+        &format!("/api/parts/{lancer}/creator"),
+        Some(serde_json::json!({ "name": "  Loot Studios " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["name"], "Loot Studios");
+    // Another spelling of the same maker is the same creator, and answers with its kept name.
+    let (_, kept) = send_json(
+        pool.clone(),
+        "PUT",
+        &format!("/api/parts/{base}/creator"),
+        Some(serde_json::json!({ "name": "loot studios" })),
+    )
+    .await;
+    assert_eq!(kept["name"], "Loot Studios");
+    let creators: i64 = sqlx::query_scalar("SELECT count(*) FROM creator")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(creators, 1);
+
+    let (status, detail) =
+        send_json(pool.clone(), "GET", &format!("/api/parts/{base}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["creator"], "Loot Studios");
+
+    let (_, found) = get_page_with(pool.clone(), "q=loot").await;
+    assert_eq!(
+        found["parts"].as_array().expect("parts").len(),
+        2,
+        "{found}"
+    );
+
+    let (_, cleared) = send_json(
+        pool.clone(),
+        "PUT",
+        &format!("/api/parts/{base}/creator"),
+        Some(serde_json::json!({ "name": null })),
+    )
+    .await;
+    assert_eq!(cleared["name"], serde_json::Value::Null);
+    let (_, detail) = send_json(pool.clone(), "GET", &format!("/api/parts/{base}"), None).await;
+    assert_eq!(detail["creator"], serde_json::Value::Null);
+    let (_, found) = get_page_with(pool.clone(), "q=loot").await;
+    assert_eq!(
+        found["parts"].as_array().expect("parts").len(),
+        1,
+        "{found}"
+    );
+
+    let (status, _) = send_json(
+        pool,
+        "PUT",
+        "/api/parts/01931b6e-0000-7000-8000-0000000000ff/creator",
+        Some(serde_json::json!({ "name": "Loot Studios" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

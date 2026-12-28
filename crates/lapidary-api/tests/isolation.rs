@@ -164,10 +164,11 @@ async fn another_persons_library_part_file_and_pictures_are_not_there(pool: sqlx
         ("GET", format!("/api/parts/{part}/file")),
         ("GET", format!("/api/parts/{part}/images")),
         ("PUT", format!("/api/parts/{part}/tags")),
+        ("PUT", format!("/api/parts/{part}/creator")),
         ("DELETE", format!("/api/parts/{part}")),
         ("GET", format!("/api/blob/{}", picture.to_hex())),
     ] {
-        let body = (method == "PUT").then(|| json!({ "tags": ["mine"] }));
+        let body = (method == "PUT").then(|| json!({ "tags": ["mine"], "name": "Mira Okafor" }));
         let (status, _) = as_mira(&pool, method, &uri, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
     }
