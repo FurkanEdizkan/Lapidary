@@ -144,6 +144,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The rig's and install.sh's own checks (H4). They call no container: a fake `docker` goes first on PATH, and
+      # it passes from a fresh clone with neither docker nor podman installed.
+      - name: scripts/e2e/check.sh
+        run: ../scripts/e2e/check.sh
       - name: The committed route tree must match what the plugin generates
         run: |
           if ! git diff --quiet --exit-code src/routeTree.gen.ts; then

@@ -3,6 +3,7 @@ import type {
   ChooseModelsFolder,
   HostFolders,
   MakeFolder,
+  InstallSettings,
   ModelsFolder,
   MovePort,
   ServerPort,
@@ -1785,6 +1786,13 @@ export async function fetchModelsFolder(code: string | null = null): Promise<Mod
   const response = await fetch(url, init)
   if (!response.ok) throw await sentence(response, `the models folder returned ${response.status}`)
   return (await response.json()) as ModelsFolder
+}
+
+/** `GET /api/settings/install` — admin only: how this install is set up, as the server found it at start (H4). */
+export async function fetchInstall(): Promise<InstallSettings> {
+  const response = await fetch('/api/settings/install')
+  if (!response.ok) throw await sentence(response, `the install's settings returned ${response.status}`)
+  return (await response.json()) as InstallSettings
 }
 
 /** `GET /api/settings/storage/folders?path=` — one folder of the machine, for the picker. */

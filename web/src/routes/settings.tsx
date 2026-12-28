@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import {
   fetchWallSetting,
   saveWallSetting,
@@ -9,6 +9,7 @@ import {
   clearSiteKey,
   fetchImportSettings,
   fetchImportWorkers,
+  fetchInstall,
   fetchModelsFolder,
   fetchServerPort,
   fetchSiteSettings,
@@ -27,7 +28,7 @@ import { AppFrame } from '../components/AppFrame'
 import { AppSkeleton } from '../components/Skeleton'
 import { FolderPicker } from '../components/FolderPicker'
 import { currentUser } from '../lib/session'
-import type { SiteCheck, SiteSetting } from '../lib/types'
+import type { Ceiling, InstallSettings, SiteCheck, SiteSetting } from '../lib/types'
 
 export const Route = createFileRoute('/settings')({
   component: SettingsPage,
@@ -240,8 +241,66 @@ function ServerSection() {
           </p>
         )}
         <WorkersRow />
+        {admin ? <InstallList /> : null}
       </section>
     </>
+  )
+}
+
+/** A cgroup ceiling in words: how much, none, or not reported. */
+function ceiling(value: Ceiling, amount: (n: number) => string): string {
+  if (value.kind === 'limit') return amount(value.value)
+  return value.kind === 'noLimit' ? strings.settings.installNoLimit : strings.settings.installUnknown
+}
+
+/** The rows, in order: what, its value, and the deploy/.env variables that set it (none for the version). */
+function installRows(install: InstallSettings): { label: string; value: string; variables: string[] }[] {
+  const s = strings.settings
+  return [
+    { label: s.installVersion, value: install.version, variables: [] },
+    { label: s.installRunsAs, value: s.installRunsAsValue(install.uid, install.gid), variables: ['LAPIDARY_UID', 'LAPIDARY_GID'] },
+    { label: s.installCpus, value: ceiling(install.cpus, s.installCpuCount), variables: ['LAPIDARY_CPUS'] },
+    { label: s.installMemory, value: ceiling(install.memory, s.installGiB), variables: ['LAPIDARY_MEMORY'] },
+    { label: s.installBrowseRoot, value: install.browseRoot ?? s.installBrowseNone, variables: ['LAPIDARY_BROWSE_ROOT'] },
+    {
+      label: s.installCookie,
+      value: install.cookieSecure ? s.installCookieSecure : s.installCookiePlain,
+      variables: ['LAPIDARY_COOKIE_SECURE'],
+    },
+    { label: s.installLog, value: install.log, variables: ['LAPIDARY_LOG'] },
+    { label: s.installLease, value: s.installSeconds(install.jobLeaseSecs), variables: ['LAPIDARY_JOB_LEASE_SECS'] },
+    { label: s.installPoll, value: s.installSeconds(install.jobPollSecs), variables: ['LAPIDARY_JOB_POLL_SECS'] },
+  ]
+}
+
+/**
+ * How this install is set up (H4): read-only, each fact beside the deploy/.env variable that sets it. Admins only,
+ * and only mounted for them, so a member's page never asks.
+ */
+function InstallList() {
+  const install = useQuery({ queryKey: ['install'], queryFn: fetchInstall })
+  return (
+    <div className="mt-8">
+      <h4 className={KEY}>{strings.settings.installHeading}</h4>
+      {install.data === undefined ? (
+        <Waiting failed={install.isError} />
+      ) : (
+        <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)_max-content] items-baseline gap-x-4 gap-y-1.5">
+          {installRows(install.data).map((row) => (
+            <Fragment key={row.label}>
+              <dt className={KEY}>{row.label}</dt>
+              <dd className={`${FACT} break-words`}>{row.value}</dd>
+              <dd className={`${KEY} flex flex-wrap gap-x-2`}>
+                {row.variables.length === 0
+                  ? strings.settings.installBuild
+                  : row.variables.map((variable) => <code key={variable}>{variable}</code>)}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      <p className={`${HINT} mt-2`}>{strings.settings.installHint}</p>
+    </div>
   )
 }
 
