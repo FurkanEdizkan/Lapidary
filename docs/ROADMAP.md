@@ -4203,6 +4203,12 @@ in to their own library and dashboard; a creator's name finds their parts; every
 `install.sh backup` then `restore` on a fresh stack gives back the same parts, pictures and downloads; and no test can
 make Lapidary write over a file. Measured through the rig and recorded here when the wave closes.
 
+Each goal's Record, in `docs/goals/`, has its measurements; this is the wave's ledger.
+
+| Goal | Merged | What |
+|---|---|---|
+| H2 | `7803ade` | Nothing written over a file (rename-noreplace, else a hard link, else a refusal); an import's changed bytes land beside the old; picture blobs counted by the reaper; `Role` and the unscoped ingest route out; the parse budget taken before a file is read; link downloads and bundles streamed, never held whole |
+
 ## Phase 7 — Build graph
 
 Comparable in size to everything before it. **Do not start early.** A half-working
