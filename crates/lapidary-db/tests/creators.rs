@@ -324,12 +324,30 @@ async fn deleting_an_account_moves_its_creators_and_merges_a_clash(pool: PgPool)
             .await
             .expect("sets")
     );
+    // A filter of hers on the creator that clashes, which goes (C2).
+    PgSavedFilters(pool.clone())
+        .create(
+            hers,
+            "Fotis bases",
+            &serde_json::json!({ "creator": clashing.as_uuid().to_string() }),
+        )
+        .await
+        .expect("a filter");
 
     assert!(
         PgAccounts(pool.clone())
             .delete_into(ayse, admin)
             .await
             .expect("deletes")
+    );
+    let kept = PgSavedFilters(pool.clone())
+        .list(hers)
+        .await
+        .expect("filters");
+    let search: serde_json::Value = serde_json::from_str(&kept[0].search).expect("json");
+    assert_eq!(
+        search,
+        serde_json::json!({ "creator": heirs.as_uuid().to_string() })
     );
 
     let (id, name) = creator_of(&pool, base).await;
@@ -831,5 +849,78 @@ async fn a_renamed_creator_is_found_by_search_under_its_new_name(pool: PgPool) {
             .await
             .expect("answers"),
         Renamed::NoSuchCreator
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_creator_narrows_the_material_and_choice_field_counts(pool: PgPool) {
+    let m = minis(&pool).await;
+    // Resin for the knight (Fotis Mint) and the loose base (nobody); a supplier on all three.
+    sqlx::query("UPDATE part SET materials = ARRAY['resin'] WHERE id = ANY($1)")
+        .bind([m.knight.as_uuid(), m.loose.as_uuid()])
+        .execute(&pool)
+        .await
+        .expect("materials");
+    sqlx::query(
+        "UPDATE part SET metadata_json = coalesce(metadata_json, '{}'::jsonb) \
+           || jsonb_build_object('custom', jsonb_build_object('supplier', 'MyMiniFactory')) \
+         WHERE library_id = $1",
+    )
+    .bind(m.library.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("a supplier");
+
+    let resin = vec![("resin".to_owned(), Some(1), None)];
+    assert_eq!(
+        counted(
+            &m.facets(None, Some(CreatorFilter::Is(m.fotis)))
+                .await
+                .materials
+        ),
+        resin
+    );
+    assert_eq!(
+        counted(&m.facets(None, Some(CreatorFilter::None)).await.materials),
+        resin
+    );
+    let suppliers = |creator| {
+        let pool = pool.clone();
+        let library = m.library;
+        async move {
+            PgParts(pool)
+                .choice_facet(
+                    library,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &["supplier".to_owned()],
+                    creator,
+                )
+                .await
+                .expect("counts")
+                .remove("supplier")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|value| (value.value, value.count))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        suppliers(None).await,
+        vec![("MyMiniFactory".to_owned(), Some(3))]
+    );
+    assert_eq!(
+        suppliers(Some(CreatorFilter::Is(m.fotis))).await,
+        vec![("MyMiniFactory".to_owned(), Some(2))]
+    );
+    assert_eq!(
+        suppliers(Some(CreatorFilter::None)).await,
+        vec![("MyMiniFactory".to_owned(), Some(1))]
     );
 }

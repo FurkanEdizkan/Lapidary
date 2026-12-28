@@ -4097,7 +4097,9 @@ test("setting the creator of a selection asks for a name and sends it for each p
         : { ok: true, status: 200, json: async () => ({ name: "Loot Studios" }) };
     },
   });
-  renderIndex();
+  const client = newClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  renderIndex({ client });
   fireEvent.click(await screen.findByRole("button", { name: strings.selection.toggle }));
   fireEvent.click(
     await screen.findByRole("checkbox", { name: strings.selection.selectPart(MOTOR_MOUNT.name) }),
@@ -4126,6 +4128,9 @@ test("setting the creator of a selection asks for a name and sends it for each p
   );
   expect(sent).toHaveLength(2);
   expect(screen.getByText(strings.selection.count(1))).toBeTruthy();
+  // The rail's creators and the creators' pages read again (C2).
+  const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+  expect(keys).toEqual(expect.arrayContaining([JSON.stringify(["facets", DEFAULT_LIBRARY_ID]), JSON.stringify(["creators", DEFAULT_LIBRARY_ID]), JSON.stringify(["creator"])]));
 });
 
 /**
@@ -4434,6 +4439,16 @@ test("a library where nobody is recorded offers no creator facet", async () => {
   await screen.findByRole("button", { name: strings.facets.option("stl", 4) });
   expect(screen.queryByRole("heading", { name: strings.facets.creator })).toBeNull();
   expect(screen.queryByRole("link", { name: strings.creators.all })).toBeNull();
+});
+
+test("No creator, chosen where nobody is recorded, shows its real count", async () => {
+  stubFetch({
+    parts: ok(page([])),
+    facets: ok({ formats: [{ value: "stl", count: 4 }], materials: [], tags: [], creators: [{ value: "none", count: 4 }] }),
+  });
+  renderIndex({ creator: "none" });
+  const nobody = await screen.findByRole("button", { name: strings.facets.creatorOption(strings.facets.noCreator, 4) });
+  expect(nobody.getAttribute("aria-pressed")).toBe("true");
 });
 
 /**

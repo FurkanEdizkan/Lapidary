@@ -2080,6 +2080,7 @@ export const strings = {
     mergeLead: (name: string) =>
       `Every model by ${name} moves to the creator you choose, and ${name} becomes another way of writing its name. There is no undo.`,
     mergeInto: 'Creator to merge into',
+    mergeChoose: 'Choose a creator',
     mergeConfirm: 'Merge',
     mergeNone: 'You have no other creator to merge this one into.',
     mergeGone: 'The creators were not merged: one of them is gone. Open Creators again and choose from there.',

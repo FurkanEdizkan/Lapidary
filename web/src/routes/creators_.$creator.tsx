@@ -123,7 +123,8 @@ function Found({ creator, library }: { creator: Creator; library: LibraryId }) {
 
 /** Everything a creator's name is shown in: its page, the index, the facets, the grid's cards, a part's page. */
 function invalidateCreators(queryClient: ReturnType<typeof useQueryClient>) {
-  for (const key of ['creator', 'creators', 'facets', 'parts', 'part', 'dashboard']) {
+  // A merge rewrites the saved filters that named the merged creator, too.
+  for (const key of ['creator', 'creators', 'facets', 'parts', 'part', 'dashboard', 'savedFilters']) {
     void queryClient.invalidateQueries({ queryKey: [key] })
   }
 }
@@ -182,9 +183,10 @@ function Merge({ creator, library, onClose }: { creator: Creator; library: Libra
   const choices = (all.data ?? [])
     .filter(({ id }) => id !== creator.id)
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+  // Nothing chosen until the person chooses: a merge has no undo, and the first name A to Z is nobody's answer.
   const [into, setInto] = useState<string>('')
   const [said, setSaid] = useState<string | null>(null)
-  const chosen = into === '' ? choices[0]?.id : into
+  const chosen = into === '' ? undefined : into
   const merge = useMutation({
     mutationFn: (target: string) => mergeCreator(creator.id, target),
     onSuccess: (merged, target) => {
@@ -220,7 +222,10 @@ function Merge({ creator, library, onClose }: { creator: Creator; library: Libra
         >
           <label className="text-xs text-[var(--color-muted)]">
             {strings.creators.mergeInto}
-            <select value={chosen ?? ''} onChange={(event) => setInto(event.target.value)} className={CONTROL}>
+            <select value={into} onChange={(event) => setInto(event.target.value)} className={CONTROL}>
+              <option value="" disabled>
+                {strings.creators.mergeChoose}
+              </option>
               {choices.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}

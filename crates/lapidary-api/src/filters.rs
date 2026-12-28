@@ -190,6 +190,23 @@ pub async fn create(
         Err((reason, message)) => return refused(StatusCode::BAD_REQUEST, reason, &message),
     };
 
+    // A creator from the body is checked like one in a path (C2): somebody else's, or nobody's, is the same 404.
+    if let Some(CreatorChoice(CreatorFilter::Is(creator))) = search.creator {
+        let owner = lapidary_db::PgCreators(state.db.clone())
+            .owner(creator)
+            .await;
+        let library_owner = lapidary_db::PgParts(state.db.clone())
+            .library_owner(library)
+            .await;
+        match (owner, library_owner) {
+            (Ok(Some(owner)), Ok(Some(library_owner))) if owner == library_owner => {}
+            (Ok(_), Ok(_)) => return crate::creator::no_such_creator(),
+            (Err(err), _) | (_, Err(err)) => {
+                return internal_error(&err, "saved filter creator lookup failed");
+            }
+        }
+    }
+
     // A category from another library would narrow this library's grid to a folder it does not have.
     if let Some(folder) = search.folder_id {
         match PgFolders(state.db.clone()).library_of(folder).await {

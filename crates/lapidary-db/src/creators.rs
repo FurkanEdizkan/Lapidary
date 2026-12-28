@@ -294,18 +294,7 @@ impl PgCreators {
             .bind(into.as_uuid())
             .execute(&mut *tx)
             .await?;
-        // The one place this crate reads inside a saved filter besides its category: one naming `from` would
-        // otherwise filter by nobody and show an empty grid.
-        sqlx::query(
-            "UPDATE saved_filter SET search = jsonb_set(search, '{creator}', to_jsonb($2::text)) \
-             WHERE search->>'creator' = $1::text \
-               AND library_id IN (SELECT id FROM library WHERE owner_id = $3)",
-        )
-        .bind(from.as_uuid())
-        .bind(into.as_uuid())
-        .bind(owner.as_uuid())
-        .execute(&mut *tx)
-        .await?;
+        refile_filters(&mut tx, from.as_uuid(), into.as_uuid(), owner.as_uuid()).await?;
         sqlx::query("DELETE FROM creator WHERE id = $1")
             .bind(from.as_uuid())
             .execute(&mut *tx)
@@ -455,6 +444,28 @@ impl PgCreators {
     }
 }
 
+/// Point every saved filter in `owner`'s libraries that names `from` at `into`, before `from` goes (C2). The one place
+/// this crate reads inside a saved filter besides its category: a filter naming a creator that is gone would filter by
+/// nobody and show an empty grid.
+async fn refile_filters(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    from: Uuid,
+    into: Uuid,
+    owner: Uuid,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE saved_filter SET search = jsonb_set(search, '{creator}', to_jsonb($2::text)) \
+         WHERE search->>'creator' = $1::text \
+           AND library_id IN (SELECT id FROM library WHERE owner_id = $3)",
+    )
+    .bind(from)
+    .bind(into)
+    .bind(owner)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Move every creator of `from` to `heir`, in the account deletion's own transaction (C1 stage 5). A creator whose name
 /// or alias the heir already has is merged into the heir's: its parts point at the heir's creator, with its name, its
 /// aliases the heir lacks join it, and it goes. The rest move whole. In the transaction that moves the parts, so nobody
@@ -496,6 +507,8 @@ pub(crate) async fn move_creators(
         .bind(heir.as_uuid())
         .execute(&mut **tx)
         .await?;
+        // The person's libraries are the heir's by now (`delete_into` moves them first), and so are their filters.
+        refile_filters(tx, gone, into, heir.as_uuid()).await?;
         sqlx::query("DELETE FROM creator WHERE id = $1")
             .bind(gone)
             .execute(&mut **tx)

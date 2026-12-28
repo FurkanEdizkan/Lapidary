@@ -652,9 +652,19 @@ test("the owner's creator links to its page; a shared part's does not", async ()
       </QueryClientProvider>
     )
   }
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
   render(pageFor({ ...BRACKET, creator: 'Fotis Mint', creatorId: FOTIS }, true))
   const link = await screen.findByRole('link', { name: strings.creators.open('Fotis Mint') })
   expect(link.getAttribute('href')).toBe(`/creators/${FOTIS}`)
+  // A creator saved here changes the rail's creators and the creators' pages, which read again.
+  const field = screen.getByLabelText(strings.creator.label) as HTMLInputElement
+  fireEvent.change(field, { target: { value: 'Loot Studios' } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  await waitFor(() =>
+    expect(invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))).toEqual(
+      expect.arrayContaining([JSON.stringify(['facets']), JSON.stringify(['creators']), JSON.stringify(['creator'])]),
+    ),
+  )
   cleanup()
   render(pageFor({ ...BRACKET, yours: false, creator: 'Fotis Mint' }, false))
   expect(await screen.findByText(`${strings.creator.label}: Fotis Mint`)).toBeTruthy()

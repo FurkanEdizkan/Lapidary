@@ -816,6 +816,7 @@ function TypedLine({
   save: write,
   autoFocus = false,
   tabular = false,
+  refreshes = [],
 }: {
   part: PartDetailData
   stored: string
@@ -827,6 +828,8 @@ function TypedLine({
   save: (next: string | null) => Promise<FieldWritten | CreatorWritten>
   autoFocus?: boolean
   tabular?: boolean
+  /** The other reads a saved value changes, beside the part and the grid: a creator's are the facets and its pages. */
+  refreshes?: readonly string[]
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState(stored)
@@ -851,6 +854,7 @@ function TypedLine({
       // The card and search read these too; the part reads back with what was kept.
       void queryClient.invalidateQueries({ queryKey: ['part', part.id] })
       void queryClient.invalidateQueries({ queryKey: ['parts'] })
+      for (const key of refreshes) void queryClient.invalidateQueries({ queryKey: [key] })
     },
   })
   const commit = () => {
@@ -890,6 +894,9 @@ function TypedLine({
   )
 }
 
+/** What a part's creator changes besides the part and the grid (C2). */
+const CREATOR_READS = ['facets', 'creators', 'creator'] as const
+
 /**
  * Who made the part (C1). Its owner sees "Creator not recorded" with an Add until there is one, then the name to
  * change; anyone else reads the owner's name for it. Never required: a part with none is shown, not held back.
@@ -910,6 +917,7 @@ function Creator({ part, recordable, page }: { part: PartDetailData; recordable:
           failed={strings.creator.failed}
           save={(next) => setCreator(part.id, next)}
           autoFocus={adding}
+          refreshes={CREATOR_READS}
         />
         {/* The creator's page (C2): its owner's only, which is the only one sent its id. */}
         {part.creatorId === undefined || stored === '' ? null : (

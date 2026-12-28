@@ -279,6 +279,16 @@ async fn a_creator_is_its_owners_alone(pool: sqlx::PgPool) {
         .as_uuid()
         .to_string();
 
+    // Mira has no library here to save a filter in; Lena saving one on Mira's creator is the same 404.
+    let (status, _) = send(
+        &pool,
+        false,
+        "POST",
+        &format!("/api/libraries/{LENAS}/filters"),
+        Some(json!({ "name": "Loot Studios'", "search": { "creator": miras } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     for (method, uri, body) in [
         ("GET", format!("/api/creators/{fotis}"), None),
         (

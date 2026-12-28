@@ -174,11 +174,16 @@ test('a merge offers every other creator of yours, and lands on the one it joine
   const choice = within(dialog).getByLabelText(strings.creators.mergeInto) as HTMLSelectElement
   await waitFor(() =>
     expect([...choice.options].map((option) => option.textContent)).toEqual([
+      strings.creators.mergeChoose,
       'Archvillain Games',
       'Fotis Mint',
       'Loot Studios',
     ]),
   )
+  // Nothing is chosen for the person: Merge waits for a choice.
+  const confirm = within(dialog).getByRole('button', { name: strings.creators.mergeConfirm }) as HTMLButtonElement
+  expect(choice.value).toBe('')
+  expect(confirm.disabled).toBe(true)
   fireEvent.change(choice, { target: { value: FOTIS } })
   fireEvent.click(within(dialog).getByRole('button', { name: strings.creators.mergeConfirm }))
   await waitFor(() => expect(router.state.location.pathname).toBe(`/creators/${FOTIS}`))

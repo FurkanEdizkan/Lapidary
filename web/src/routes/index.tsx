@@ -621,6 +621,9 @@ export function Index({
     void queryClient.invalidateQueries({ queryKey: ['part'] })
     void queryClient.invalidateQueries({ queryKey: ['folders', library] })
     void queryClient.invalidateQueries({ queryKey: ['facets', library] })
+    // A part removed or given a creator changes who made what (C2).
+    void queryClient.invalidateQueries({ queryKey: ['creators', library] })
+    void queryClient.invalidateQueries({ queryKey: ['creator'] })
     void queryClient.invalidateQueries({ queryKey: ['storage', library] })
   }
   /**
@@ -1780,8 +1783,10 @@ function Facets({
   // The creators are narrowed by the other filters, so the one chosen can drop out of the list and leave only its id.
   // Its name is then asked for on its own; `null` is a creator merged away, or never this person's.
   const creators = facets.data?.creators ?? []
-  // A library where nobody is recorded has only `none`, which is no choice to offer.
+  // A library where nobody is recorded has only `none`, which is no choice to offer, unless it is the one chosen: then
+  // its real count is shown, not the 0 the list gives a choice it does not hold.
   const anyCreator = creators.some(({ value }) => value !== 'none')
+  const offered = anyCreator || creator !== undefined
   const labels = new Map(creators.map(({ value, label }) => [value, label]))
   const chosen = useQuery({
     queryKey: ['creator', creator ?? null],
@@ -1857,7 +1862,7 @@ function Facets({
       <FacetList
         id="creator-facet"
         title={strings.facets.creator}
-        values={anyCreator ? creators : []}
+        values={offered ? creators : []}
         selected={creator}
         onSelect={onSelectCreator}
         name={creatorName}
