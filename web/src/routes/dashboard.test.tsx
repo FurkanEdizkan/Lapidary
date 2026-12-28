@@ -256,8 +256,11 @@ function seed(
   kept = layout
 }
 
-function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  const rootRoute = createRootRoute({ component: () => <DashboardPage library={LIBRARY} /> })
+function renderPage(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  library: LibraryId = LIBRARY,
+) {
+  const rootRoute = createRootRoute({ component: () => <DashboardPage library={library} /> })
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -894,12 +897,16 @@ test('nothing on the page asks for a per-widget endpoint', async () => {
   expect(calls.every((call) => call.url === '/api/dashboard/resolve')).toBe(true)
 })
 
-/** H5: somebody who never arranged theirs sees the default, drawn in one resolve, and nothing is kept for them yet. */
+/**
+ * H5: somebody who never arranged theirs sees the default, drawn in one resolve, and nothing is kept for them yet.
+ * It is about their home library (`homeLibrary()`, the seeded one here) even when the link came from another, so
+ * it is the same board every visit.
+ */
 test('a first visit draws the default in one resolve, and keeps nothing until something changes', async () => {
   kept = null
   const shown = defaultLayout(LIBRARY, strings.dashboard.defaultGroup).widgets
   const calls = stub(shown)
-  renderPage()
+  renderPage(undefined, OTHER)
   await screen.findByText('Mounting brackets')
   expect(resolves(calls)).toHaveLength(1)
   const asked = (resolves(calls)[0]?.body?.widgets ?? []) as unknown as { widget: DrawnWidget }[]

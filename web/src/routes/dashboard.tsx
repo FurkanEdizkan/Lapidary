@@ -62,7 +62,7 @@ export function DashboardPage({ library }: { library: LibraryId }) {
   */
   const loaded = useQuery({
     queryKey: ['dashboard', 'layout'],
-    queryFn: () => loadLayout(library, strings.dashboard.defaultGroup),
+    queryFn: () => loadLayout(homeLibrary(), strings.dashboard.defaultGroup),
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     retry: false,
