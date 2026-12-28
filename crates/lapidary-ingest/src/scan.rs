@@ -78,7 +78,7 @@
 
 use crate::handler::{WorkerHandler, classify_db};
 use lapidary_core::{BatchId, FileRoot, JobPayload, LibraryId, Outcome};
-use lapidary_db::{PgJobs, PgParts, PgRevisions, PgSources};
+use lapidary_db::{CurrentRevision, PgJobs, PgParts, PgRevisions, PgSources};
 use lapidary_jobs::HandlerError;
 use lapidary_storage::LibraryReader;
 use std::path::Path as FsPath;
@@ -162,25 +162,51 @@ impl WorkerHandler {
         // Two sources can cover one file; it is filed once.
         paths.sort();
         paths.dedup();
-        // Where the inbox is the models folder (A2's default), this library's own uploads and imports are in the walk. A
-        // file it already files from the inbox — any revision's, since H2 keeps each beside the next — is that part's,
-        // not a part of its own.
-        if same_dir(&self.inbox_dir, &self.ingest_dir) {
-            let filed = PgRevisions(self.db.clone())
-                .inbox_paths(library)
-                .await
-                .map_err(classify_db)?;
-            paths.retain(|path| !filed.contains(path));
-        }
-
-        // A file as it was when it was indexed is not queued at all (A33): the same test the job makes before it reads
-        // one (A31), made here for every file in one read, so a rescan of an unchanged library is a stat per file
-        // rather than a job per file. The job's own test stays, for a file that changes while the queue drains.
         let current = PgRevisions(self.db.clone())
             .current_by_path(library)
             .await
             .map_err(classify_db)?;
         let reader = LibraryReader::open(&self.ingest_dir);
+
+        // Where the inbox is the models folder (A2's default), this library's own uploads and imports are in the walk. A
+        // file it already files from the inbox — any revision's, since H2 keeps each beside the next — is that part's,
+        // not a part of its own (H2). One the owner has since saved over, while it is still the part's current file, is
+        // that part's next revision. A part filed at the file's own path, as scans before H2 filed these, still follows it.
+        let mut revised_in_inbox = Vec::new();
+        if same_dir(&self.inbox_dir, &self.ingest_dir) {
+            let filed = PgRevisions(self.db.clone())
+                .inbox_paths(library)
+                .await
+                .map_err(classify_db)?;
+            let current_in_inbox: std::collections::HashMap<&str, (&String, &CurrentRevision)> =
+                current
+                    .iter()
+                    .filter(|(_, indexed)| indexed.root == Some(FileRoot::Inbox))
+                    .filter_map(|(source_path, indexed)| {
+                        Some((indexed.storage_path.as_deref()?, (source_path, indexed)))
+                    })
+                    .collect();
+            paths.retain(|path| {
+                if !filed.contains(path) {
+                    return true;
+                }
+                if let Some((source_path, indexed)) = current_in_inbox.get(path.as_str())
+                    && !reader.stat_at(path).is_ok_and(|stat| {
+                        indexed.is_file(FileRoot::Inbox, path, stat.size, stat.mtime_ns)
+                    })
+                {
+                    revised_in_inbox.push(JobPayload::IngestInbox {
+                        path: path.clone(),
+                        source_path: (*source_path).clone(),
+                    });
+                }
+                current.contains_key(path)
+            });
+        }
+
+        // A file as it was when it was indexed is not queued at all (A33): the same test the job makes before it reads
+        // one (A31), made here for every file in one read, so a rescan of an unchanged library is a stat per file
+        // rather than a job per file. The job's own test stays, for a file that changes while the queue drains.
         let (unchanged, paths): (Vec<String>, Vec<String>) = paths.into_iter().partition(|path| {
             current.get(path).is_some_and(|indexed| {
                 reader.stat_at(path).is_ok_and(|stat| {
@@ -204,6 +230,7 @@ impl WorkerHandler {
         let jobs: Vec<JobPayload> = paths
             .into_iter()
             .map(|path| JobPayload::IngestFile { path })
+            .chain(revised_in_inbox)
             .collect();
         // `enqueue_into`, never `enqueue`: the files belong to the batch the browser is
         // already polling. See this module's doc.

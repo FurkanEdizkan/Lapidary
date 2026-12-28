@@ -16,6 +16,8 @@ use sqlx::PgPool;
 use std::net::Ipv4Addr;
 
 const STL: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.stl");
+/// What the owner saves over an imported file with.
+const CUBE: &[u8] = include_bytes!("../../../fixtures/cube.stl");
 /// The same file name re-exported by its creator: other bytes, a revision.
 const STL_V2: &[u8] = include_bytes!("../../../fixtures/spacer-lp-2001-00.stl");
 const PICTURE: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.thumb.webp");
@@ -402,7 +404,7 @@ async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPo
         };
         worker.handle(&walk).await.expect("walks");
         let queued: Vec<(String, Value)> = sqlx::query_as(
-            "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind = 'ingest_file'",
+            "SELECT kind, payload FROM job WHERE batch_id = $1 AND kind IN ('ingest_file', 'ingest_inbox')",
         )
         .bind(batch.as_uuid())
         .fetch_all(&pool)
@@ -445,5 +447,46 @@ async fn a_whole_folder_scan_does_not_file_an_imports_revisions_again(pool: PgPo
         parts().await,
         2,
         "and its earlier revision's file is still the imported part's"
+    );
+
+    // A part a scan filed at the import's own path before H2, as a second part, still follows that file.
+    let imported = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise.stl";
+    let in_inbox = "imports/ayse/printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise (2).stl";
+    assert_eq!(
+        worker
+            .ingest_one(seeded(), in_inbox)
+            .await
+            .expect("filed as before H2"),
+        Outcome::Ingested
+    );
+    // The owner saves over the current file: the imported part's next revision, and the older part's too.
+    std::fs::write(root.path().join("models").join(in_inbox), CUBE).expect("saved over");
+    scan().await;
+    assert_eq!(parts().await, 3, "no part of its own");
+    let history = |source_path: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i64, String)>(
+                "SELECT (SELECT count(*) FROM revision WHERE part_id = p.id), \
+                        (SELECT f.blake3 FROM file f JOIN revision r ON r.id = f.revision_id \
+                          WHERE r.part_id = p.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) \
+                 FROM part p WHERE p.source_path = $1",
+            )
+            .bind(source_path)
+            .fetch_one(&pool)
+            .await
+            .expect("the part")
+        }
+    };
+    let cube = blake3::hash(CUBE).to_hex().to_string();
+    assert_eq!(
+        history(imported).await,
+        (3, cube.clone()),
+        "the imported part follows its file"
+    );
+    assert_eq!(
+        history(in_inbox).await,
+        (2, cube),
+        "and so does the part filed at its path"
     );
 }
