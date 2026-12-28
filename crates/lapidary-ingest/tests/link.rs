@@ -16,6 +16,8 @@ use sqlx::PgPool;
 use std::net::Ipv4Addr;
 
 const STL: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.stl");
+/// The same file name re-exported by its creator: other bytes, a revision.
+const STL_V2: &[u8] = include_bytes!("../../../fixtures/spacer-lp-2001-00.stl");
 const PICTURE: &[u8] = include_bytes!("../../../fixtures/bracket-lp-1042-03.thumb.webp");
 const PRINTABLES: &str = "https://www.printables.com/model/482910-motorcycle-throttle-stop";
 
@@ -40,6 +42,12 @@ fn job(url: &str) -> JobRow {
 }
 
 async fn serve(stls: Value) -> String {
+    serve_versions(stls, &[STL]).await
+}
+
+/// The site, answering each download of a file with the next of `versions`, and the last for good.
+async fn serve_versions(stls: Value, versions: &'static [&'static [u8]]) -> String {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .expect("port");
@@ -72,7 +80,13 @@ async fn serve(stls: Value) -> String {
             }),
         )
         .route("/printables-media/{*path}", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], PICTURE) }))
-        .route("/files/{id}", get(|| async { STL }))
+        .route(
+            "/files/{id}",
+            get(move || {
+                let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move { versions[n.min(versions.len() - 1)] }
+            }),
+        )
         .route("/thingiverse/{*path}", get(|_: HeaderMap| async { (StatusCode::UNAUTHORIZED, "{}").into_response() }));
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -207,6 +221,61 @@ async fn a_printables_link_files_its_mesh_with_its_page_and_imports_again_as_a_r
     assert_eq!(again[..2], page[..]);
     assert_eq!(again.len(), 3);
     assert_eq!(again[2].0, "uploaded");
+}
+
+/// A re-import of changed bytes is the part's next revision, and lands beside the first file rather than over it
+/// (H2): the first revision keeps its file, so its download still answers.
+#[sqlx::test(migrations = "../lapidary-db/migrations")]
+async fn a_reimport_of_changed_bytes_keeps_the_first_revisions_file(pool: PgPool) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let base = serve_versions(
+        json!([{"id": "2080405", "name": "Go-Cruise.stl", "fileSize": STL.len()}]),
+        &[STL, STL_V2],
+    )
+    .await;
+    let worker = handler(&pool, root.path(), &base);
+    assert_eq!(
+        worker.handle(&job(PRINTABLES)).await.expect("imports"),
+        Outcome::Ingested
+    );
+    assert_eq!(
+        worker
+            .handle(&job(PRINTABLES))
+            .await
+            .expect("imports again"),
+        Outcome::Revised
+    );
+
+    let path = "printables/3Diocrity/Motorcycle Throttle Stop/Go-Cruise";
+    let files: Vec<(String, bool, Option<i64>, String)> = sqlx::query_as(
+        "SELECT f.storage_path, f.on_disk, f.mtime_ns, f.blake3 FROM file f \
+         JOIN revision r ON r.id = f.revision_id JOIN part p ON p.id = r.part_id \
+         WHERE p.source_path = $1 ORDER BY r.created_at",
+    )
+    .bind(format!("{path}.stl"))
+    .fetch_all(&pool)
+    .await
+    .expect("both revisions' files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].0, format!("imports/{path}.stl"));
+    assert_eq!(files[1].0, format!("imports/{path} (2).stl"));
+    let inbox = root.path().join("inbox");
+    for ((at, on_disk, mtime_ns, hash), bytes) in files.iter().zip([STL, STL_V2]) {
+        assert!(on_disk, "{at} is still where its row says");
+        let there = std::fs::read(inbox.join(at)).expect("on disk");
+        assert_eq!(there, bytes, "{at} holds its own revision's bytes");
+        assert_eq!(blake3::hash(&there).to_hex().as_str(), hash);
+        // The stat a download compares is the one recorded, so the first revision still downloads.
+        let modified = std::fs::metadata(inbox.join(at))
+            .expect("stat")
+            .modified()
+            .expect("mtime");
+        let ns = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_nanos() as i64;
+        assert_eq!(*mtime_ns, Some(ns));
+    }
 }
 
 #[sqlx::test(migrations = "../lapidary-db/migrations")]
