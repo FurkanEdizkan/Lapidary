@@ -364,3 +364,39 @@ async fn deleting_an_account_moves_its_creators_and_merges_a_clash(pool: PgPool)
         0
     );
 }
+
+/// C1: a creator given to a whole added folder reaches every part already filed under it, however many, a batch at a
+/// time — and only theirs: an ownerless part among them neither gets it nor stops the rest.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_folders_creator_reaches_every_part_under_it_past_one_batch(pool: PgPool) {
+    let ayse = person(&pool, "ayse").await;
+    let library = library_of(&pool, ayse, "Minis").await;
+    // First, so it falls in the first batch: one that skipped it would come back short and stop.
+    let ownerless = part(&pool, library, None, "Loot/Knights/old-knight.stl").await;
+    // 2,345 parts under the folder, as a scan would have filed them, and one beside it.
+    sqlx::query(
+        "INSERT INTO part (id, library_id, name, source_path, owner_id) \
+         SELECT gen_random_uuid(), $1, 'knight-' || n || '.stl', 'Loot/Knights/knight-' || n || '.stl', $2 \
+         FROM generate_series(1, 2345) n",
+    )
+    .bind(library.as_uuid())
+    .bind(ayse.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("parts");
+    let beside = part(&pool, library, Some(ayse), "Loot/Knights-v2/knight-1.stl").await;
+
+    let filled = PgCreators(pool.clone())
+        .fill_under(library, "Loot/Knights", "Loot Studios")
+        .await
+        .expect("fills");
+    assert_eq!(filled, 2345);
+    let named: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM part WHERE creator_name = 'Loot Studios'")
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+    assert_eq!(named, 2345);
+    assert_eq!(creator_of(&pool, beside).await, (None, None));
+    assert_eq!(creator_of(&pool, ownerless).await, (None, None));
+}

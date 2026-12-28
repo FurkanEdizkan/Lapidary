@@ -559,6 +559,13 @@ async fn two_sites_naming_one_maker_give_one_creator(pool: PgPool) {
     .await
     .expect("parts");
     assert_eq!(named.len(), 2, "{named:?}");
+    // In a library somebody owns, a link import is still known as `<site>/<creator>/…` (its file sits under
+    // `imports/<owner>/` in the inbox), which is the shape 0071's backfill reads.
+    assert!(
+        named[0].0.starts_with("myminifactory/3DIOCRITY/"),
+        "{named:?}"
+    );
+    assert!(named[1].0.starts_with("printables/3Diocrity/"), "{named:?}");
     assert!(
         named[0].1.is_some() && named[0].1 == named[1].1,
         "{named:?}"

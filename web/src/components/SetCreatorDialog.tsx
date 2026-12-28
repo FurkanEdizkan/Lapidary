@@ -3,14 +3,17 @@ import { strings } from '../lib/strings'
 import { DIALOG_FOOT, DIALOG_QUIET, Dialog } from './Dialog'
 import { LEAD, STANDING } from './Page'
 
-/** Who made the selected parts (C1): one name for all of them, or none to clear it. */
+/**
+ * Who made the selected parts (C1): one name for all of them. Never a way to clear them: an empty name could wipe what
+ * was typed on hundreds of parts with one stray Enter, so clearing is the part page's, one part at a time.
+ */
 export function SetCreatorDialog({
   count,
   onSet,
   onCancel,
 }: {
   count: number
-  onSet: (name: string | null) => void
+  onSet: (name: string) => void
   onCancel: () => void
 }) {
   const [name, setName] = useState('')
@@ -20,7 +23,7 @@ export function SetCreatorDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          onSet(trimmed === '' ? null : trimmed)
+          if (trimmed !== '') onSet(trimmed)
         }}
       >
         <p className={LEAD}>{strings.creator.setLead}</p>
@@ -37,7 +40,7 @@ export function SetCreatorDialog({
           <button type="button" onClick={onCancel} className={DIALOG_QUIET}>
             {strings.folders.cancel}
           </button>
-          <button type="submit" className={STANDING}>
+          <button type="submit" disabled={trimmed === ''} className={trimmed === '' ? DIALOG_QUIET : STANDING}>
             {strings.creator.set}
           </button>
         </div>

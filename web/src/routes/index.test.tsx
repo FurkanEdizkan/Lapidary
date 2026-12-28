@@ -4076,6 +4076,11 @@ test("setting the creator of a selection asks for a name and sends it for each p
   fireEvent.click(screen.getByRole("checkbox", { name: strings.selection.selectPart(HEX_NUT.name) }));
   fireEvent.click(screen.getByRole("button", { name: strings.creator.set }));
   const dialog = await screen.findByRole("dialog", { name: strings.creator.setTitle(2) });
+  // Never a bulk clear: an empty name cannot be sent, by the button or by Enter.
+  const submit = within(dialog).getByRole("button", { name: strings.creator.set }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.submit(submit.closest("form") as HTMLFormElement);
+  expect(sent).toHaveLength(0);
   fireEvent.change(within(dialog).getByRole("textbox", { name: strings.creator.label }), {
     target: { value: "  loot studios " },
   });

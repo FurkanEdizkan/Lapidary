@@ -25,6 +25,7 @@ import {
   setPartTags,
   unsetPartMaterials,
   uploadPartImage,
+  type CreatorWritten,
   type FieldWritten,
 } from '../lib/api'
 import { homeLibrary } from '../lib/session'
@@ -822,7 +823,8 @@ function TypedLine({
   placeholder: string
   maxLength: number
   failed: string
-  save: (next: string | null) => Promise<FieldWritten>
+  /** A creator's write answers with the name as kept, which the field then shows (C1). */
+  save: (next: string | null) => Promise<FieldWritten | CreatorWritten>
   autoFocus?: boolean
   tabular?: boolean
 }) {
@@ -843,6 +845,9 @@ function TypedLine({
         setRefusal(result.message)
         return
       }
+      // Another spelling of a creator the owner already has is that creator, kept as first spelt: the field shows it
+      // now, because a part that reads back unchanged would never replace the draft.
+      if ('kept' in result) setDraft(result.kept ?? '')
       // The card and search read these too; the part reads back with what was kept.
       void queryClient.invalidateQueries({ queryKey: ['part', part.id] })
       void queryClient.invalidateQueries({ queryKey: ['parts'] })
@@ -913,7 +918,12 @@ function Creator({ part, recordable, page }: { part: PartDetailData; recordable:
       {recordable ? (
         <>
           {' '}
-          <button type="button" onClick={() => setAdding(true)} className="underline underline-offset-2">
+          <button
+            type="button"
+            aria-label={strings.creator.addLabel}
+            onClick={() => setAdding(true)}
+            className="underline underline-offset-2"
+          >
             {strings.creator.add}
           </button>
         </>

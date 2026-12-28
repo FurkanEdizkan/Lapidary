@@ -1730,6 +1730,8 @@ export const strings = {
     label: 'Creator',
     notRecorded: 'Creator not recorded',
     add: 'Add',
+    /** The Add button's whole name: the part page has an Add for tags, materials and sources too. */
+    addLabel: 'Add a creator',
     placeholder: 'Who made it',
     refused: 'The creator was not saved. Check the name and try again.',
     failed: 'The creator was not saved. Check that the server is running, then try again.',
@@ -1737,8 +1739,7 @@ export const strings = {
     set: 'Set creator',
     setTitle: (count: number) =>
       count === 1 ? 'Set the creator of the selected part' : `Set the creator of the ${count.toLocaleString('en-US')} selected parts`,
-    setLead:
-      'Who made these models. A creator you already have, spelt any way, is that creator. Leave it empty to clear it.',
+    setLead: 'Who made these models. A creator you already have, spelt any way, is that creator.',
     /** The Import dialog's and the Upload menu's optional field. */
     whoMadeThese: 'Who made these?',
     importHint: 'Optional. Given to every model found here that has no creator yet.',

@@ -602,6 +602,8 @@ export function Index({
     // What failed stays selected, so trying again is one press.
     setSelected(new Set(failures.map(({ item }) => item.id)))
     void queryClient.invalidateQueries({ queryKey: ['parts', library] })
+    // An open look or page shows what a bulk action changed, its creator among them.
+    void queryClient.invalidateQueries({ queryKey: ['part'] })
     void queryClient.invalidateQueries({ queryKey: ['folders', library] })
     void queryClient.invalidateQueries({ queryKey: ['facets', library] })
     void queryClient.invalidateQueries({ queryKey: ['storage', library] })
@@ -626,7 +628,7 @@ export function Index({
     })
   // One creator for every selected part (C1), each resolved by the server, so any spelling of one is that one.
   const [namingCreator, setNamingCreator] = useState(false)
-  const setCreatorOfSelected = (name: string | null) =>
+  const setCreatorOfSelected = (name: string) =>
     runBulk(async (part) => {
       try {
         const written = await setCreator(part.id, name)

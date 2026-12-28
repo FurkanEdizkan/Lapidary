@@ -593,7 +593,7 @@ test('the owner adds a creator from "not recorded"; anybody else only reads it',
   )
   expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
   expect(screen.queryByLabelText(strings.creator.label)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: strings.creator.add }))
+  fireEvent.click(screen.getByRole('button', { name: strings.creator.addLabel }))
   const field = screen.getByLabelText(strings.creator.label) as HTMLInputElement
   fireEvent.change(field, { target: { value: ' loot studios ' } })
   fireEvent.keyDown(field, { key: 'Enter' })
@@ -605,7 +605,14 @@ test('the owner adds a creator from "not recorded"; anybody else only reads it',
       <Detail part={{ ...BRACKET, creator: 'Loot Studios' }} recordable />
     </QueryClientProvider>,
   )
-  expect(((await screen.findByLabelText(strings.creator.label)) as HTMLInputElement).value).toBe('Loot Studios')
+  const kept = (await screen.findByLabelText(strings.creator.label)) as HTMLInputElement
+  expect(kept.value).toBe('Loot Studios')
+  // Respelt, it is the same creator: the field shows the kept name, and leaving it sends nothing more.
+  fireEvent.change(kept, { target: { value: 'LOOT  studios' } })
+  fireEvent.keyDown(kept, { key: 'Enter' })
+  await waitFor(() => expect(kept.value).toBe('Loot Studios'))
+  fireEvent.blur(kept)
+  expect(puts).toHaveLength(2)
 
   cleanup()
   render(
@@ -614,7 +621,7 @@ test('the owner adds a creator from "not recorded"; anybody else only reads it',
     </QueryClientProvider>,
   )
   expect(await screen.findByText(`${strings.creator.label}: Loot Studios`)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: strings.creator.add })).toBeNull()
+  expect(screen.queryByRole('button', { name: strings.creator.addLabel })).toBeNull()
   cleanup()
   render(
     <QueryClientProvider client={client}>
@@ -622,7 +629,7 @@ test('the owner adds a creator from "not recorded"; anybody else only reads it',
     </QueryClientProvider>,
   )
   expect(await screen.findByText(strings.creator.notRecorded)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: strings.creator.add })).toBeNull()
+  expect(screen.queryByRole('button', { name: strings.creator.addLabel })).toBeNull()
   cleanup()
   vi.unstubAllGlobals()
 })

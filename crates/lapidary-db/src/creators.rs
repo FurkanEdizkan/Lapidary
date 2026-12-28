@@ -15,6 +15,9 @@ use uuid::Uuid;
 /// The longest creator name kept, in characters (the column's own check).
 const LONGEST: usize = 120;
 
+/// How many parts one statement of [`PgCreators::fill_under`] fills: well inside the statement timeout on 2 CPUs.
+const FILL_BATCH: i64 = 1_000;
+
 /// A creator's name as somebody typed it or a page gave it, made fit to keep: trimmed and cut at 120 characters. `None`
 /// for a blank one, which is "no creator", never an error: a missing creator never stops a model being filed.
 pub fn creator_name(raw: &str) -> Option<String> {
@@ -186,17 +189,32 @@ impl PgCreators {
         let Some(creator) = self.resolve(UserId::from_uuid(owner), name).await? else {
             return Ok(0);
         };
-        Ok(sqlx::query(
-            "UPDATE part p SET creator_id = c.id, creator_name = c.name FROM creator c \
-             WHERE c.id = $3 AND p.library_id = $1 AND p.creator_id IS NULL AND p.owner_id = c.owner_id \
-               AND ($2 = '' OR p.source_path = $2 OR left(p.source_path, length($2) + 1) = $2 || '/')",
-        )
-        .bind(library.as_uuid())
-        .bind(path)
-        .bind(creator.as_uuid())
-        .execute(&self.0)
-        .await?
-        .rows_affected())
+        // A batch at a time, each its own statement: one UPDATE over a whole models folder outran the statement timeout
+        // the request runs under, and left every part unfilled. Each batch fills only parts with none, so a retry
+        // resumes where a failure stopped.
+        let mut filled = 0;
+        loop {
+            let batch = sqlx::query(
+                "UPDATE part p SET creator_id = c.id, creator_name = c.name FROM creator c \
+                 WHERE c.id = $3 AND p.creator_id IS NULL AND p.owner_id = c.owner_id \
+                   AND p.id IN (SELECT id FROM part \
+                                 WHERE library_id = $1 AND creator_id IS NULL AND owner_id = $5 \
+                                   AND ($2 = '' OR source_path = $2 OR left(source_path, length($2) + 1) = $2 || '/') \
+                                 LIMIT $4)",
+            )
+            .bind(library.as_uuid())
+            .bind(path)
+            .bind(creator.as_uuid())
+            .bind(FILL_BATCH)
+            .bind(owner)
+            .execute(&self.0)
+            .await?
+            .rows_affected();
+            filled += batch;
+            if batch < FILL_BATCH as u64 {
+                return Ok(filled);
+            }
+        }
     }
 }
 
