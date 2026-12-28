@@ -1,6 +1,7 @@
 #!/bin/sh
-# Lapidary runs as the person who installed it (A7, owner 2026-10-17): it reaches the folders they can,
-# and what it writes is theirs, with no permission command to run first.
+# Lapidary runs as the person who installed it (A7, owner 2026-10-17): it reaches the folders they can as
+# themselves (`--clear-groups` below drops their other groups), and what it writes is theirs, with no
+# permission command to run first.
 #
 # The container starts as root only to choose that user, then drops to them before the server starts:
 #   1. LAPIDARY_UID / LAPIDARY_GID, when deploy/.env sets them;

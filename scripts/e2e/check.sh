@@ -100,11 +100,11 @@ done
 if python3 -c "import sys,yaml; yaml.safe_load(open(sys.argv[1]))" "$HERE/e2e.override.yaml" 2> /dev/null; then
   ok "yaml parses e2e.override.yaml"
 else
-  # PyYAML chokes on compose's `!override` tag, which is correct YAML with an unknown tag rather than
-  # broken YAML. Falling back to a shape check keeps this useful without adding a dependency.
-  if grep -q 'ports: !override' "$HERE/e2e.override.yaml"; then
-    ok "e2e.override.yaml carries ports: !override (no yaml module, or its !override tag)"
-  else no "e2e.override.yaml has no \`ports: !override\`"; fi
+  # No PyYAML on this machine (or a tag it does not know): a shape check keeps this useful without adding
+  # a dependency. What the file must say is the lane's port, below.
+  if grep -q '^services:' "$HERE/e2e.override.yaml" && grep -q 'LAPIDARY_PORT:' "$HERE/e2e.override.yaml"; then
+    ok "e2e.override.yaml has services and the lane's port (no yaml module to parse it whole)"
+  else no "e2e.override.yaml has no services: block setting LAPIDARY_PORT"; fi
 fi
 
 echo "== stack.sh still defines every function it needs"
@@ -173,7 +173,7 @@ Cards per page
 Save this filter
 Name for this filter
 Delete
-The file itself stays where it is on disk.
+moved into _removed in your models folder, never deleted
 Scan the ingest folder
 Storage
 Upload complete —
@@ -190,11 +190,12 @@ Reading the folder
 Asking which files are new
 Finishing the upload
 Scan complete —
+A few at random
 LITERALS
   if [ -n "$gone" ]; then
     printf '    these are matched by a flow and are no longer in strings.ts:%s\n' "$gone"
     no "a string a flow depends on has been renamed"
-  else ok "all 24 strings the flows match are still in strings.ts"; fi
+  else ok "all 25 strings the flows match are still in strings.ts"; fi
 fi
 
 echo "== the override says nothing check-deploy cannot see"
@@ -202,12 +203,24 @@ echo "== the override says nothing check-deploy cannot see"
 # deployment change the gate is blind to.
 if grep -nE 'target:|SERVER_FEATURES|LAPIDARY_ROLE|build:|image:' "$HERE/e2e.override.yaml"; then
   no "e2e.override.yaml names a build stage, feature set, role or image"
-else ok "e2e.override.yaml carries ports and extra_hosts only"; fi
-for svc in app; do
-  if grep -A2 "^  $svc:" "$HERE/e2e.override.yaml" | grep -q 'ports: !override'; then
-    ok "$svc publishes with !override (so deploy/'s literal is replaced, not appended)"
-  else no "$svc does not carry \`ports: !override\`"; fi
+else ok "e2e.override.yaml carries the lane's port only"; fi
+# Host networking since A5: the app publishes nothing, and binds the lane's port because the override fixes
+# LAPIDARY_PORT to it, with no fallback, exactly as an operator would in deploy/.env.
+if grep -qF 'LAPIDARY_PORT: "${LAPIDARY_PORT_WEB:?' "$HERE/e2e.override.yaml" &&
+  ! grep -qE '^\s*ports:' "$HERE/e2e.override.yaml"; then
+  ok "app takes the lane's port as LAPIDARY_PORT, required, and publishes none"
+else no "app does not fix LAPIDARY_PORT to \${LAPIDARY_PORT_WEB:?…}, or publishes a port"; fi
+
+echo "== every variable compose interpolates is unset for the rig's compose"
+# `e2e.env` must be the only source of what compose interpolates (stack.sh, above COMPOSE_UNSET). A variable
+# added to deploy/compose.yaml and not to that list would let a value from the calling shell win.
+unset_block=$(sed -n '/^COMPOSE_UNSET=()/,/; do$/p' "$HERE/stack.sh")
+missing=''
+for var in $(grep -oh '\${[A-Z_]*' "$ROOT/deploy/compose.yaml" "$HERE/e2e.override.yaml" | tr -d '${' | sort -u); do
+  printf '%s\n' "$unset_block" | grep -qw "$var" || missing="$missing $var"
 done
+if [ -z "$missing" ]; then ok "every variable deploy/compose.yaml and the override interpolate is in COMPOSE_UNSET"
+else no "interpolated but not unset for the rig:$missing"; fi
 
 echo "== refusal one: the ports must be this lane's"
 for bad in 3000 8080 8081 8082; do

@@ -30,8 +30,9 @@ export function hostRootsOf(view: InstanceStorageView | undefined): HostRoots {
 
 /** The `deploy/.env` variable that names each folder, for the copy that says how to see it whole. */
 const ROOT_VARIABLE: Record<FileRoot, string> = {
-  library: 'LAPIDARY_INGEST_DIR',
-  inbox: 'LAPIDARY_INBOX_DIR',
+  // One models folder since A2: the inbox is the same folder, named by the same variable.
+  library: 'LAPIDARY_MODELS_DIR',
+  inbox: 'LAPIDARY_MODELS_DIR',
   store: 'LAPIDARY_STORAGE_ROOT',
 }
 

@@ -180,6 +180,35 @@ export const strings = {
       'How many files Lapidary reads at once. More is faster on a first scan of a big folder, and uses more memory and CPU. Saving restarts Lapidary.',
     workersAdminsOnly: 'Only an admin can change how many imports run at once.',
     restartingWorkers: (n: number) => `Restarting Lapidary with ${n} ${n === 1 ? 'import' : 'imports'} at once…`,
+    /**
+     * H4: how this install is set up, read-only, for admins. Each row names the deploy/.env variable that sets it;
+     * the values are what the server found when it started.
+     */
+    installHeading: 'This install',
+    installHint: 'Read when Lapidary started. Change a value in deploy/.env, then run docker compose up -d.',
+    installVersion: 'Version',
+    installBuild: 'This build',
+    installRunsAs: 'Runs as',
+    installRunsAsValue: (uid: number, gid: number) =>
+      uid === 0
+        ? 'root inside the container, which under rootless Podman is the person who started it'
+        : `uid ${uid}, gid ${gid}`,
+    installCpus: 'CPU ceiling',
+    installCpuCount: (n: number) =>
+      `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${n === 1 ? 'CPU' : 'CPUs'}`,
+    installMemory: 'Memory ceiling',
+    installGiB: (bytes: number) => `${(bytes / 1024 ** 3).toLocaleString('en-US', { maximumFractionDigits: 1 })} GiB`,
+    installNoLimit: 'No limit',
+    installUnknown: 'Not known: this system does not report it',
+    installBrowseRoot: 'Models folder chosen from',
+    installBrowseNone: 'Nothing mounted to choose from',
+    installCookie: 'Session cookie',
+    installCookieSecure: 'Sent over https only',
+    installCookiePlain: 'Sent over http and https',
+    installLog: 'Log level',
+    installLease: 'Job lease',
+    installPoll: 'Job poll',
+    installSeconds: (n: number) => `${n.toLocaleString('en-US')} s`,
     importHeading: 'Adding models',
     fetchDetails: 'Fetch a model’s details from its page when I add it with a link',
     fetchDetailsHint:

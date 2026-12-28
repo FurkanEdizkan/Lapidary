@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { SettingsPage } from './settings'
+import * as session from '../lib/session'
 import { strings } from '../lib/strings'
-import type { SiteSettings } from '../lib/types'
+import type { InstallSettings, SiteSettings } from '../lib/types'
 
 /**
  * The Settings page (F3): a key is shown by its last four characters, saved, removed, and checked
@@ -21,9 +22,26 @@ const SETTINGS: SiteSettings = {
   ],
 }
 
-beforeEach(() => vi.unstubAllGlobals())
+/** How a two-CPU, 3 GiB install run by uid 1000 answers (H4). */
+const INSTALL: InstallSettings = {
+  version: '0.1.0',
+  uid: 1000,
+  gid: 1000,
+  cpus: { kind: 'limit', value: 2 },
+  memory: { kind: 'limit', value: 3_221_225_472 },
+  browseRoot: '/srv',
+  cookieSecure: false,
+  log: 'info',
+  jobLeaseSecs: 60,
+  jobPollSecs: 5,
+}
 
-function stub(settings: SiteSettings = SETTINGS) {
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function stub(settings: SiteSettings = SETTINGS, install: InstallSettings = INSTALL) {
   const calls: { url: string; method: string; body: unknown }[] = []
   vi.stubGlobal(
     'fetch',
@@ -36,6 +54,7 @@ function stub(settings: SiteSettings = SETTINGS) {
       if (method !== 'GET') return { ok: true, status: 204, json: async () => null }
       if (url === '/api/settings/server') return { ok: true, status: 200, json: async () => ({ port: 32000, lockedBy: 'LAPIDARY_PORT' }) }
       if (url === '/api/settings/workers') return { ok: true, status: 200, json: async () => ({ workers: 2, lockedBy: null }) }
+      if (url === '/api/settings/install') return { ok: true, status: 200, json: async () => install }
       return { ok: true, status: 200, json: async () => settings }
     }),
   )
@@ -158,6 +177,7 @@ test('a key that is not removed, and an import switch that is not saved, say so'
       if (init?.method === 'DELETE') return { ok: false, status: 500, json: async () => null }
       if (init?.method === 'PUT') return { ok: false, status: 409, json: async () => ({ message: 'Imports are switched off on this install.' }) }
       if (url === '/api/settings/import') return { ok: true, status: 200, json: async () => ({ fetchDetails: false }) }
+      if (url === '/api/settings/install') return { ok: true, status: 200, json: async () => INSTALL }
       return { ok: true, status: 200, json: async () => SETTINGS }
     }),
   )
@@ -169,4 +189,73 @@ test('a key that is not removed, and an import switch that is not saved, say so'
   await waitFor(() => expect((fetchDetails as HTMLInputElement).disabled).toBe(false))
   fireEvent.click(fetchDetails)
   expect(await screen.findByText('Imports are switched off on this install.')).toBeTruthy()
+})
+
+/** `deploy/compose.yaml` and `deploy/.env.example`, from disk; see `contrast.test.ts` for why this way. */
+async function deployFile(name: string): Promise<string> {
+  const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as {
+    readFileSync: (path: string, encoding: 'utf8') => string
+  }
+  return fs.readFileSync(`../deploy/${name}`, 'utf8')
+}
+
+/** H4: what shapes the install, each fact beside the deploy/.env variable that sets it. */
+test('an admin sees how this install is set up, each row with the variable that sets it', async () => {
+  stub()
+  renderPage()
+  const list = (await screen.findByRole('heading', { name: strings.settings.installHeading })).parentElement as HTMLElement
+  const rows = await within(list).findAllByRole('term')
+  const shown = rows.map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+    term.nextElementSibling?.nextElementSibling?.textContent,
+  ])
+  expect(shown).toEqual([
+    [strings.settings.installVersion, '0.1.0', strings.settings.installBuild],
+    [strings.settings.installRunsAs, strings.settings.installRunsAsValue(1000, 1000), 'LAPIDARY_UIDLAPIDARY_GID'],
+    [strings.settings.installCpus, strings.settings.installCpuCount(2), 'LAPIDARY_CPUS'],
+    [strings.settings.installMemory, strings.settings.installGiB(3_221_225_472), 'LAPIDARY_MEMORY'],
+    [strings.settings.installBrowseRoot, '/srv', 'LAPIDARY_BROWSE_ROOT'],
+    [strings.settings.installCookie, strings.settings.installCookiePlain, 'LAPIDARY_COOKIE_SECURE'],
+    [strings.settings.installLog, 'info', 'LAPIDARY_LOG'],
+    [strings.settings.installLease, strings.settings.installSeconds(60), 'LAPIDARY_JOB_LEASE_SECS'],
+    [strings.settings.installPoll, strings.settings.installSeconds(5), 'LAPIDARY_JOB_POLL_SECS'],
+  ])
+  expect(strings.settings.installGiB(3_221_225_472)).toBe('3 GiB')
+
+  // Every variable named here is one compose passes on and .env.example documents.
+  const compose = await deployFile('compose.yaml')
+  const example = await deployFile('.env.example')
+  const named = Array.from(list.querySelectorAll('code'), (code) => code.textContent ?? '')
+  expect(named).toHaveLength(9)
+  for (const variable of named) {
+    expect(compose, variable).toContain(`\${${variable}`)
+    expect(example, variable).toMatch(new RegExp(`^#? ?${variable}=`, 'm'))
+  }
+})
+
+test('a ceiling the container does not have, or cannot report, says which', async () => {
+  stub(SETTINGS, { ...INSTALL, cpus: { kind: 'noLimit' }, memory: { kind: 'unknown' }, browseRoot: null, cookieSecure: true })
+  renderPage()
+  const list = (await screen.findByRole('heading', { name: strings.settings.installHeading })).parentElement as HTMLElement
+  expect(await within(list).findByText(strings.settings.installNoLimit)).toBeTruthy()
+  within(list).getByText(strings.settings.installUnknown)
+  within(list).getByText(strings.settings.installBrowseNone)
+  within(list).getByText(strings.settings.installCookieSecure)
+})
+
+test('a member is shown no install list, and it is not asked for', async () => {
+  vi.spyOn(session, 'currentUser').mockReturnValue({
+    id: '01931b6e-0000-7000-8000-00000000a002' as never,
+    username: 'ayse',
+    displayName: null,
+    isAdmin: false,
+    homeLibrary: null,
+  })
+  const calls = stub()
+  renderPage()
+  // The Server section has drawn: its port is fixed in deploy/.env in this stub.
+  await screen.findByText(strings.settings.portLocked('LAPIDARY_PORT'))
+  expect(screen.queryByRole('heading', { name: strings.settings.installHeading })).toBeNull()
+  expect(calls.some((call) => call.url === '/api/settings/install')).toBe(false)
 })
