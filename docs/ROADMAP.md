@@ -4114,7 +4114,7 @@ the models shared with them (`auth::scope`), one read-write models folder where 
 `_removed/` and never deleted (A2), the port moved live. Then the models folder chosen in the wizard (A6), running as
 the person who installed it (A7), a one-command install (A8), uploads and packs (A10, A13), the viewer's own thread
 and tools (A11, A12), the redesign (A16–A29), a grid for twenty thousand parts and rescans that read only what
-changed (A30–A37), an access-and-safety sweep (A38–A40) and the setup wizard driven end to end (A41). Each goal's
+changed (A30–A37), an access-and-safety sweep (A38–A40), the setup wizard driven end to end (A41) and the pages made whole (A42–A46). Each goal's
 Record, in `docs/goals/`, has its measurements; this is the ledger.
 
 | Goal | Merged | What |
@@ -4165,6 +4165,10 @@ Record, in `docs/goals/`, has its measurements; this is the ledger.
 | A39 | `efad46f` | Ingest and count correctness |
 | A40 | `228234a` | Grid and quick look, made whole |
 | A41 | `14681f8` | First-run setup, filled in and driven end to end |
+| A42 | `acf37c6` | Library page, made whole |
+| A43 | `f05db37` | Part, people, settings and session, made whole |
+| A45 | `428ff84` | Two leftovers from A42: a part-way add scans, a drop during a bundle import is refused |
+| A46 | `c14770e` | A45's review answered: one transfer flag, a refusal naming what runs, a part-way add that un-ticks; CI green again (serde_json advisories, `localhost` as ::1) |
 
 **Phase 6's close never happened as planned:** its second exit (near-duplicates on upload) was met on 2026-09-27 and
 then removed with the machinery by R3 on 2026-10-03, and its last three goals — P1, P2, P4 — were rewritten or
