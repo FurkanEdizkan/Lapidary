@@ -53,8 +53,8 @@ xtask check-deploy` allows `InboxWriter` only in `upload.rs`, `move_to_removed` 
 `remove_file` / `remove_dir` only in `upload.rs`, for its own staging files — a textual lint, not a
 seal. A scan and the Import browser never enter `_removed/`.
 
-**The inbox is the models folder itself** since A2, unless `LAPIDARY_INBOX_DIR` names another
-(`bin/lapidary-server/src/main.rs`); compose sets none. Another person's `uploads/<them>/` and
+**The inbox is the models folder itself** since A2, and since H4 there is no variable to name another
+(`bin/lapidary-server/src/main.rs`). Another person's `uploads/<them>/` and
 `imports/<them>/` are theirs: the Import browser will not open them and a scan of your library skips
 them (A3, A38). *Until A2* the folders were mounted `:ro`, `LAPIDARY_INBOX_DIR` was a separate folder
 that the server refused to start with inside them, and check-deploy refused a compose file that

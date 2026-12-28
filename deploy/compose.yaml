@@ -50,10 +50,12 @@ services:
     # Compose v2 honours deploy.resources outside swarm. The CPU ceiling is a setting (A36): two
     # CPUs keep a first scan from taking over a modest machine, and LAPIDARY_CPUS in deploy/.env
     # raises it where there are cores to spare. A first scan is CPU-bound; memory is not the limit.
+    # LAPIDARY_MEMORY moves the memory ceiling (H4), but imports keep their fixed budget of half of 3 GiB
+    # (lapidary_ingest's PARSE_BUDGET_MIB) whatever it says. Settings › Server shows both ceilings.
     deploy:
       resources:
         limits:
-          memory: 3g
+          memory: "${LAPIDARY_MEMORY:-3g}"
           cpus: "${LAPIDARY_CPUS:-2.0}"
     build:
       context: ..
@@ -141,11 +143,12 @@ services:
       # Your models folder, read-write (A2): the one storage location. Lapidary writes new files
       # (uploads, imports, the seeded examples) and moves a removed model's file into `_removed/`;
       # it never deletes one (`cargo xtask check-deploy` keeps the code that could out of the API).
-      # It runs as uid 10001, so that user needs write access to the folder — see .env.example.
+      # Lapidary runs as the person who installed it (A7, deploy/entrypoint.sh), so it reaches this folder
+      # when they can.
       - ${LAPIDARY_MODELS_DIR:-../models}:/models:z
       # The browse root (A6), the whole machine unless LAPIDARY_BROWSE_ROOT narrows it. Read-write so
-      # the folder chosen inside it can take uploads and `_removed/`; uid 10001 writes only where the
-      # host lets it. **No `z`**: relabelling `/` would relabel the machine. On an SELinux-enforcing
+      # the folder chosen inside it can take uploads and `_removed/`; Lapidary writes only where the
+      # user it runs as may. **No `z`**: relabelling `/` would relabel the machine. On an SELinux-enforcing
       # host, set LAPIDARY_BROWSE_ROOT to a folder you have labelled, or use LAPIDARY_MODELS_DIR. `rslave`
       # so a drive mounted after start shows up too.
       - ${LAPIDARY_BROWSE_ROOT:-/}:/host:rslave

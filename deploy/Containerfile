@@ -71,5 +71,5 @@ COPY --from=build /src/target/release/lapidary-server /usr/local/bin/lapidary-se
 # Starts as root only to choose the user to run as, the person who installed Lapidary, and drops to
 # them with setpriv before the server starts (A7). `lapidary` (10001) is the fallback.
 COPY --chmod=0755 deploy/entrypoint.sh /usr/local/bin/lapidary-entrypoint
-EXPOSE 8080
+# No EXPOSE: the app runs with host networking and binds its own port (A5, bin/lapidary-server/src/ports.rs).
 ENTRYPOINT ["/usr/local/bin/lapidary-entrypoint"]
