@@ -337,7 +337,11 @@ export function WidgetSettings({
     filter: configured.kind === 'savedFilter' ? configured.filter : '',
     facet: configured.kind === 'facet' ? configured.facet : 'format',
     limit:
-      configured.kind === 'recent' || configured.kind === 'savedFilter' || configured.kind === 'facet'
+      configured.kind === 'recent' ||
+      configured.kind === 'savedFilter' ||
+      configured.kind === 'facet' ||
+      configured.kind === 'random' ||
+      configured.kind === 'categories'
         ? configured.limit
         : MAX_LIMIT,
   })

@@ -4,6 +4,7 @@ import { breakable, pictureStyle } from '../Card'
 import { EmptyFrame } from '../EmptyFrame'
 import { StorageTotals } from '../Storage'
 import type {
+  CategoryCount,
   FacetKind,
   FacetValue,
   InstanceStorageView,
@@ -139,6 +140,28 @@ export function FacetBody({ values, facet }: { values: readonly FacetValue[]; fa
 }
 
 /** What the worker still owes this library. Only the clauses that are true. */
+/** A library's top-level categories, the fullest first, each with what is in it and under it (H5). */
+export function CategoriesBody({ categories }: { categories: readonly CategoryCount[] }) {
+  if (categories.length === 0) {
+    return <p className={FIGURE}>{strings.dashboard.noCategories}</p>
+  }
+  return (
+    <ul role="list" className="flex flex-col">
+      {categories.map((category) => (
+        <li
+          key={category.id}
+          className="flex items-baseline justify-between gap-3 border-b border-[var(--color-border)] py-1 text-xs last:border-b-0"
+        >
+          <span className="min-w-0 truncate text-[var(--color-text)]">{category.name}</span>
+          <span className="tabular flex-none text-[var(--color-muted)]">
+            {strings.dashboard.facetTally(category.parts)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function QueueBody({ value }: { value: QueueSummary }) {
   return <p className={FIGURE}>{strings.dashboard.queueLine(value.pending, value.running, value.failed)}</p>
 }

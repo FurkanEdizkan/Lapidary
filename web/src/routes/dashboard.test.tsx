@@ -6,6 +6,7 @@ import { DashboardPage } from './dashboard'
 import {
   DASHBOARD_KEY,
   DASHBOARD_VERSION,
+  defaultLayout,
   type DrawnWidget,
   type StoredLayout,
   type StoredWidget,
@@ -160,6 +161,16 @@ function valueFor(config: DrawnWidget): WidgetResult {
       }
     case 'queue':
       return { status: 'ok', value: { kind: 'queue', value: { pending: 3, running: 1, failed: 0 } } }
+    case 'random':
+      return { status: 'ok', value: { kind: 'random', value: [HOUSING] } }
+    case 'categories':
+      return {
+        status: 'ok',
+        value: {
+          kind: 'categories',
+          value: [{ id: '01931b6e-0000-7000-8000-0000000c0001' as never, name: 'Mounting brackets', parts: 96 }],
+        },
+      }
   }
 }
 
@@ -180,6 +191,16 @@ const settled = () =>
 type Call = { url: string; method: string; body: { widgets?: { key: string }[] } | undefined }
 
 /**
+ * What the account keeps (H5): `GET /api/dashboard/layout` answers it and a `PUT` replaces it, so `stored()` reads
+ * what the page last sent. Each test starts with an account whose board is empty; `null` is one never arranged.
+ */
+let kept: unknown = null
+/** What a `PUT` answers. */
+let keeps = 204
+/** The layout requests, apart from `calls`: every count in this file is of the requests the board itself makes. */
+let layoutCalls: Call[] = []
+
+/**
  * `fetch`, counted. Every request the page makes lands here, and most tests assert how many there
  * were — which is the whole point of the design.
  */
@@ -192,6 +213,13 @@ function stub(widgets: readonly StoredWidget[], override: Record<string, WidgetR
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
+      if (url.includes('/api/dashboard/layout')) {
+        layoutCalls.push({ url, method: init?.method ?? 'GET', body })
+        if (init?.method !== 'PUT') return { ok: true, status: 200, json: async () => ({ layout: kept }) }
+        if (keeps >= 400) return { ok: false, status: keeps, json: async () => ({ message: 'refused' }) }
+        kept = body
+        return { ok: true, status: 204, json: async () => null }
+      }
       calls.push({ url, method: init?.method ?? 'GET', body })
       if (url.includes('/api/dashboard/resolve')) {
         const asked: { key: string }[] = body?.widgets ?? []
@@ -225,7 +253,7 @@ function seed(
   groups: { id: string; name: string }[] = [{ id: 'g1', name: strings.dashboard.defaultGroup }],
 ) {
   const layout: StoredLayout = { version: DASHBOARD_VERSION, groups, widgets: [...widgets] }
-  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify(layout))
+  kept = layout
 }
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -251,11 +279,14 @@ function announced(): string {
 }
 
 function stored(): StoredLayout {
-  return JSON.parse(window.localStorage.getItem(DASHBOARD_KEY) ?? '{}') as StoredLayout
+  return kept as StoredLayout
 }
 
 beforeEach(() => {
   window.localStorage.clear()
+  kept = { version: DASHBOARD_VERSION, groups: [{ id: 'g1', name: strings.dashboard.defaultGroup }], widgets: [] }
+  keeps = 204
+  layoutCalls = []
   FakeSource.made = []
   vi.stubGlobal('EventSource', FakeSource)
 })
@@ -270,16 +301,17 @@ test('the page is titled and says what it is and whose arrangement it is', async
   await screen.findByRole('heading', { name: strings.dashboard.title, level: 2 })
   expect(document.title).toBe(strings.titles.dashboard)
   screen.getByText(strings.dashboard.lead)
-  screen.getByText(strings.dashboard.perBrowser)
+  await screen.findByText(strings.dashboard.perAccount)
 })
 
-/** 0 keys is a 422, so an empty dashboard must not ask — and it has something to say instead. */
-test('an empty dashboard makes no request at all', async () => {
+/** 0 keys is a 422, so an emptied dashboard must not ask — and it has something to say instead. */
+test('a dashboard somebody emptied asks for nothing but its layout', async () => {
   const calls = stub([])
   renderPage()
   await screen.findByText(strings.dashboard.empty)
   screen.getByText(strings.dashboard.emptyLead)
   expect(calls).toEqual([])
+  expect(layoutCalls.map((call) => call.method)).toEqual(['GET'])
 })
 
 /**
@@ -860,4 +892,119 @@ test('nothing on the page asks for a per-widget endpoint', async () => {
   renderPage()
   await settled()
   expect(calls.every((call) => call.url === '/api/dashboard/resolve')).toBe(true)
+})
+
+/** H5: somebody who never arranged theirs sees the default, drawn in one resolve, and nothing is kept for them yet. */
+test('a first visit draws the default in one resolve, and keeps nothing until something changes', async () => {
+  kept = null
+  const shown = defaultLayout(LIBRARY, strings.dashboard.defaultGroup).widgets
+  const calls = stub(shown)
+  renderPage()
+  await screen.findByText('Mounting brackets')
+  expect(resolves(calls)).toHaveLength(1)
+  const asked = (resolves(calls)[0]?.body?.widgets ?? []) as unknown as { widget: DrawnWidget }[]
+  expect(asked.map((request) => request.widget.kind)).toEqual([
+    'recent',
+    'random',
+    'categories',
+    'facet',
+    'storage',
+    'queue',
+  ])
+  expect(asked.every((request) => 'library' in request.widget && request.widget.library === LIBRARY)).toBe(true)
+  for (const label of [
+    strings.dashboard.recentLabel,
+    strings.dashboard.randomLabel,
+    strings.dashboard.categoriesLabel,
+    strings.dashboard.facetTagLabel,
+    strings.dashboard.storageLabel,
+    strings.dashboard.queueLabel,
+  ]) {
+    screen.getByRole('heading', { name: label })
+  }
+  expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+})
+
+test('the default is kept on the account the first time somebody changes it', async () => {
+  kept = null
+  const shown = defaultLayout(LIBRARY, strings.dashboard.defaultGroup).widgets
+  stub(shown)
+  renderPage()
+  await screen.findByText('Mounting brackets')
+  const menu = await openMenu(strings.dashboard.widgetMenu(strings.dashboard.queueLabel))
+  fireEvent.click(within(menu).getByRole('button', { name: strings.dashboard.removeWidget }))
+  await waitFor(() => expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(1))
+  expect(stored().widgets.map((entry) => entry.widget.kind)).toEqual(['recent', 'random', 'categories', 'facet', 'storage'])
+})
+
+/** H5: two people shared this browser's one key, so the move keeps only widgets about a library of the person's own. */
+test("a browser's layout moves to the account once, without anybody else's library", async () => {
+  kept = null
+  const FOREIGN = '01931b6e-0000-7000-8000-0000000000ee' as LibraryId
+  const browser: StoredLayout = {
+    version: DASHBOARD_VERSION,
+    groups: [{ id: 'g1', name: 'Workshop' }],
+    widgets: [
+      widget('w1', { kind: 'storage', library: LIBRARY }, { x: 0, y: 0, w: 4, h: 2 }),
+      widget('w2', { kind: 'recent', library: FOREIGN, limit: 6 }, { x: 4, y: 0, w: 4, h: 4 }),
+      widget('w3', { kind: 'instanceStorage' }, { x: 0, y: 2, w: 8, h: 2 }),
+    ],
+  }
+  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify(browser))
+  const calls = stub(browser.widgets)
+  renderPage()
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+  expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(1)
+  expect(stored().widgets.map((entry) => entry.key)).toEqual(['w1', 'w3'])
+  expect(stored().groups).toEqual([{ id: 'g1', name: 'Workshop' }])
+  expect(window.localStorage.getItem(DASHBOARD_KEY)).toBeNull()
+  expect(resolves(calls)).toHaveLength(1)
+})
+
+test('a move the server did not keep stays in the browser to try again', async () => {
+  kept = null
+  keeps = 500
+  const browser: StoredLayout = {
+    version: DASHBOARD_VERSION,
+    groups: [{ id: 'g1', name: 'Workshop' }],
+    widgets: [widget('w1', { kind: 'storage', library: LIBRARY }, { x: 0, y: 0, w: 4, h: 2 })],
+  }
+  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify(browser))
+  stub(browser.widgets)
+  renderPage()
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
+  expect(window.localStorage.getItem(DASHBOARD_KEY)).not.toBeNull()
+})
+
+/** H5: a random tile holds still for the visit; a change in its library, or a resync, asks again for everything else. */
+test('a random tile is not asked again when the server says something changed', async () => {
+  const shown = [
+    widget('w1', { kind: 'random', library: LIBRARY, limit: 8 }, { x: 0, y: 0, w: 4, h: 4 }),
+    widget('w2', { kind: 'queue', library: LIBRARY }, { x: 4, y: 0, w: 4, h: 2 }),
+  ]
+  seed(shown)
+  const calls = stub(shown)
+  renderPage()
+  await screen.findByText(strings.dashboard.queueLine(3, 1, 0))
+  expect(resolves(calls)[0]?.body?.widgets?.map((request) => request.key)).toEqual(['w1', 'w2'])
+
+  FakeSource.made[0]?.send(JSON.stringify({ type: 'changed', library: LIBRARY }))
+  await waitFor(() => expect(resolves(calls)).toHaveLength(2), { timeout: 3000 })
+  expect(resolves(calls)[1]?.body?.widgets?.map((request) => request.key)).toEqual(['w2'])
+  FakeSource.made[0]?.send(JSON.stringify({ type: 'resync' }))
+  await waitFor(() => expect(resolves(calls)).toHaveLength(3), { timeout: 3000 })
+  expect(resolves(calls)[2]?.body?.widgets?.map((request) => request.key)).toEqual(['w2'])
+})
+
+test('a change the account did not keep says so', async () => {
+  const shown = TWELVE.slice(0, 2)
+  seed(shown)
+  stub(TWELVE)
+  keeps = 500
+  renderPage()
+  const title = strings.dashboard.inLibrary(strings.dashboard.storageLabel, NAME)
+  await screen.findAllByText(/in your folders/)
+  const menu = await openMenu(strings.dashboard.widgetMenu(title))
+  fireEvent.click(within(menu).getByRole('button', { name: strings.dashboard.removeWidget }))
+  await screen.findByText(strings.dashboard.saveFailed)
 })

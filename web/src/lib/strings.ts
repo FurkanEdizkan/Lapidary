@@ -510,15 +510,17 @@ export const strings = {
    * Two things every string here has to keep true. **The page costs one request** — so nothing
    * says "refreshing" or offers a reload of one panel, because there is no per-widget endpoint
    * to reload it from; a widget that ran out of time offers a retry, which asks once more.
-   * And **the arrangement is this browser's**, not the library's and not the account's: there
-   * are no accounts until Phase 8, so the copy says browser wherever it says remembered.
+   * And **the arrangement is the person's** (H5), kept on their account: the copy says yours, never this browser.
    */
   dashboard: {
     /** The nav's fourth place and the page's headline, one entry so the two cannot drift. */
     title: 'Dashboard',
     lead: 'What your libraries hold, what they occupy, and what the worker is still doing. Everything here arrives in one request, and updates when the server says something changed.',
-    /** Said once, under the lead. The honest scope, exactly as the grid's preferences say it. */
-    perBrowser: 'This arrangement is remembered by this browser.',
+    /** Said once, after the board: whose arrangement this is (H5). Until then it was this browser's. */
+    perAccount: 'This arrangement is yours: it is kept on your account, so it is the same in any browser you sign in from.',
+    /** A change to the arrangement the server did not keep. It still applies until the page is left. */
+    saveFailed:
+      'Could not keep this arrangement on your account. It applies until you leave the page; check that the api service is running, then change something to try again.',
     loading: 'Loading the dashboard…',
     loadFailed:
       'Could not load the dashboard. Check that the api service is running, then try again.',
@@ -544,6 +546,10 @@ export const strings = {
     facetMaterialLabel: 'Materials',
     facetTagLabel: 'Tags',
     queueLabel: 'Jobs',
+    /** A few of a library's parts, drawn once a visit (H5). */
+    randomLabel: 'A few at random',
+    /** A library's top-level categories and what is in each (H5). */
+    categoriesLabel: 'Categories',
     /**
      * Which library a widget is about, in its heading.
      *
@@ -557,6 +563,7 @@ export const strings = {
     /** A widget with nothing to show. Said rather than left blank: blank reads as loading. */
     noParts: 'No parts here yet.',
     noValues: 'Nothing to count yet.',
+    noCategories: 'No categories yet.',
     /** A facet value's tally, or the word for one past the exact-count threshold. */
     facetTally: (count: number | null) =>
       count === null ? 'present' : count.toLocaleString('en-US'),
