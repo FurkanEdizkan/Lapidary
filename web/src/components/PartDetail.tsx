@@ -5,7 +5,6 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useR
 import {
   addPartSource,
   blobUrl,
-  DEFAULT_LIBRARY_ID,
   downloadUrl,
   fileLink,
   exportUrl,
@@ -26,6 +25,7 @@ import {
   unsetPartMaterials,
   uploadPartImage,
 } from '../lib/api'
+import { homeLibrary } from '../lib/session'
 import { strings } from '../lib/strings'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
@@ -481,7 +481,7 @@ function TagLink({ library, tag }: { library: PartDetailData['library']; tag: st
     <Link
       to="/tags/$tag"
       params={{ tag }}
-      search={library === DEFAULT_LIBRARY_ID ? {} : { library }}
+      search={library === homeLibrary() ? {} : { library }}
       className="ease-mechanical rounded-sm duration-[var(--duration-fast)] hover:text-[var(--color-bright)]"
     >
       {tag}

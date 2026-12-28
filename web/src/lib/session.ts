@@ -1,4 +1,5 @@
-import type { SessionUser, SetupRequest, SetupStatus, SignIn } from './types'
+import { DEFAULT_LIBRARY_ID } from './api'
+import type { LibraryId, SessionUser, SetupRequest, SetupStatus, SignIn } from './types'
 
 /**
  * Accounts (A1): who is signed in, the setup wizard's two calls, and signing in and out.
@@ -117,6 +118,14 @@ export async function gate(path: string): Promise<string | null> {
 /** Who is signed in, once the gate has asked; `null` before that, and in a page's own tests. */
 export function currentUser(): SessionUser | null {
   return signedIn
+}
+
+/**
+ * The library a page opens when its URL names none (H1): the one the server says is this person's. The seeded id
+ * only where no session was asked for, which is a page's own tests.
+ */
+export function homeLibrary(): LibraryId {
+  return currentUser()?.homeLibrary ?? DEFAULT_LIBRARY_ID
 }
 
 /** Forget the remembered answer: after signing out, the next page asks again. */

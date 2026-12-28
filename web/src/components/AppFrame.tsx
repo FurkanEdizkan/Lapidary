@@ -1,13 +1,12 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { DEFAULT_LIBRARY_ID } from '../lib/api'
 import { strings } from '../lib/strings'
 import type { LibraryId } from '../lib/types'
 import { Icon } from './Icon'
 import { JumpSearch } from './Search'
 import { Menu } from './Menu'
 import { Fade, Indicator, Presence, Rise, mechanical } from '../lib/motion-react'
-import { LOGIN_PATH, currentUser, forgetSession, signOut } from '../lib/session'
+import { LOGIN_PATH, currentUser, forgetSession, homeLibrary, signOut } from '../lib/session'
 
 /**
  * A square on its corner with a square inside it — the facet-and-table of a cut stone,
@@ -118,7 +117,7 @@ function Marker({ travels = true }: { travels?: boolean }) {
  * drop the category and the search you are in the middle of. A page inside Parts marks Parts and keeps it a link.
  */
 function Places({ current, library, stacked = false }: { current?: Place; library?: LibraryId; stacked?: boolean }) {
-  const search = library === undefined || library === DEFAULT_LIBRARY_ID ? undefined : { library }
+  const search = library === undefined || library === homeLibrary() ? undefined : { library }
   const marked = markedFor(current)
   const here = stacked ? ROW_HERE : HERE
   const there = stacked ? ROW_THERE : THERE

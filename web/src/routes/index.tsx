@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   batchEventsUrl,
   blobUrl,
-  DEFAULT_LIBRARY_ID,
   downloadBundle,
   fetchBatchStatus,
   fetchFacets,
@@ -41,6 +40,7 @@ import {
   type Sort,
 } from '../lib/preferences'
 import { Presence } from '../lib/motion-react'
+import { homeLibrary } from '../lib/session'
 import { strings } from '../lib/strings'
 import { eachAtMost } from '../lib/bulk'
 import { importBundle, uploadFiles } from '../lib/upload'
@@ -235,16 +235,14 @@ export function useGridWiring(search: GridSearch, pathTag?: string): Parameters<
     batch,
     folderId,
     q,
-    // The seeded library when nobody has chosen: `DEFAULT_LIBRARY_ID` stops being the
-    // answer and becomes the fallback, which is the whole of what "more than one library"
-    // changes about every screen.
-    library: (library as LibraryId | undefined) ?? DEFAULT_LIBRARY_ID,
+    // The person's own library when nobody has chosen (H1): the server names it, and a URL leaves it out.
+    library: (library as LibraryId | undefined) ?? homeLibrary(),
     onSelectLibrary: (next) =>
       // Everything below a library belongs to it: a category id and a search from the old one mean
       // nothing in the new one, and carrying them over would filter the new library by a folder it
       // does not have. The tag survives, because a tag is a word and not an id — the new library may
       // well have it, and its page says plainly when it does not.
-      stay(() => ({ library: next === DEFAULT_LIBRARY_ID ? undefined : next })),
+      stay(() => ({ library: next === homeLibrary() ? undefined : next })),
     onSelectFolder: (folder) =>
       stay((previous) => ({ ...previous, folderId: folder ?? undefined, part: undefined })),
     material,
@@ -1776,7 +1774,7 @@ function Facets({
         <p className="mb-6 -mt-4">
           <Link
             to="/tags"
-            search={library === DEFAULT_LIBRARY_ID ? {} : { library }}
+            search={library === homeLibrary() ? {} : { library }}
             className="ease-mechanical inline-block rounded-sm px-2 text-xs text-[var(--color-muted)] duration-[var(--duration-fast)] hover:text-[var(--color-bright)]"
           >
             {strings.tagIndex.all}
