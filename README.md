@@ -128,8 +128,12 @@ puts back the files that are missing. A file that is already there is never repl
 models folder or a store chosen in Settings that does not exist here, the files go to the deployment's own folders
 instead, with a warning; choose the right folder in Settings afterwards.
 
-**Upgrade** takes a backup first and prints how to go back. Lapidary also refuses to start on a database from a
-newer version, and says which.
+**Upgrade** takes a backup first and prints how to go back: the version you ran before, and its `restore`. Lapidary
+also refuses to start on a database from a newer version, and says which. Going back to a version from before
+`restore` existed (December 2026): from the newer checkout, remove only the app container,
+`docker compose -p lapidary --env-file deploy/.env -f deploy/compose.yaml rm -sf app`, then
+`./install.sh restore <backup> --yes`, which leaves Lapidary stopped when there was no app to start; then check out
+the older version and run its `./install.sh`.
 
 ### Two containers
 

@@ -280,7 +280,7 @@ echo "== install.sh: arguments, and where a backup reads from"
 # there. Nothing here can reach a container.
 if bash -n "$ROOT/install.sh"; then ok "bash -n install.sh"; else no "bash -n install.sh"; fi
 FAKE=$WORK/install
-mkdir -p "$FAKE/bin" "$FAKE/chosen-models"
+mkdir -p "$FAKE/bin" "$FAKE/chosen-models" "$FAKE/storage"
 cat > "$FAKE/bin/docker" <<'EOF'
 #!/bin/sh
 echo "CALLED: docker $*" >> "$FAKE/calls.log"
@@ -315,7 +315,7 @@ services:
       LAPIDARY_HOST_STORAGE_ROOT: ""
     volumes:
       - type: bind
-        source: /srv/lapidary/storage
+        source: $FAKE/storage
         target: /var/lib/lapidary
       - type: bind
         source: ${1:-/srv/lapidary/models}
@@ -335,7 +335,7 @@ compose_config /mnt/fixed; saved "$FAKE/chosen-models"
   { cat "$FAKE/out.txt"; no "a folder deploy/.env fixes wins over one chosen in Settings"; }
 compose_config ''; saved "$FAKE/chosen-models"
 [ "$(run_install paths)" = 0 ] && grep -qx "models=$FAKE/chosen-models" "$FAKE/out.txt" &&
-  grep -qx 'store=/srv/lapidary/storage' "$FAKE/out.txt" &&
+  grep -qx "store=$FAKE/storage" "$FAKE/out.txt" &&
   ok "else the folder chosen in Settings, and the mount for what was not chosen" ||
   { cat "$FAKE/out.txt"; no "else the folder chosen in Settings, and the mount for what was not chosen"; }
 compose_config ''; saved ''
@@ -343,9 +343,14 @@ compose_config ''; saved ''
   ok "else the deployment's mount" || { cat "$FAKE/out.txt"; no "else the deployment's mount"; }
 compose_config ''; saved /nowhere/models
 [ "$(run_install backup "$FAKE/never")" = 1 ] && grep -q '/nowhere/models, is not there' "$FAKE/out.txt" &&
-  [ ! -e "$FAKE/never" ] && [ ! -e "$FAKE/never.partial" ] &&
+  ! grep -q 'docker run' "$FAKE/calls.log" && [ ! -e "$FAKE/never" ] && [ ! -e "$FAKE/never.partial" ] &&
   ok "a chosen folder that is not there stops a backup before anything is written" ||
   { cat "$FAKE/out.txt"; no "a chosen folder that is not there stops a backup before anything is written"; }
+compose_config /nowhere/fixed; saved ''
+[ "$(run_install backup "$FAKE/never")" = 1 ] && grep -q '/nowhere/fixed is not there, so a backup would' "$FAKE/out.txt" &&
+  ! grep -q 'docker run' "$FAKE/calls.log" && [ ! -e "$FAKE/never" ] && [ ! -e "$FAKE/never.partial" ] &&
+  ok "so does a folder deploy/.env fixes that is not there, rather than an empty tar" ||
+  { cat "$FAKE/out.txt"; no "so does a folder deploy/.env fixes that is not there, rather than an empty tar"; }
 for args in "nonsense" "restore" "backup a b" "upgrade now" "restore a --no"; do
   # shellcheck disable=SC2086
   if [ "$(run_install $args)" = 2 ] && ! grep -q ' compose .* \(up\|exec\|stop\|run\)' "$FAKE/calls.log"; then
