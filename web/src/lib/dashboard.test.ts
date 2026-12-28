@@ -13,6 +13,7 @@ import {
   requestOf,
   resolve,
   sanitise,
+  saveLayout,
   widgetFrom,
   type StoredLayout,
 } from './dashboard'
@@ -340,4 +341,52 @@ test('a stored widget becomes exactly the request for it', () => {
       libraryName: null,
     }),
   ).toEqual({ key: 'w1', widget: { kind: 'queue', library: LIBRARY } })
+})
+
+/**
+ * H5: every change is its own `PUT`, and a quick run of them — arrow keys, a resize — must not land out of order, or an
+ * older arrangement finishing last would be the one kept. Reading the layout waits for them as well, so leaving and
+ * coming straight back cannot read the arrangement from before the last change.
+ */
+test('saves go one after another, and reading the layout waits for them', async () => {
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  const sent: string[] = []
+  const board = (widgets: number): StoredLayout => ({
+    version: DASHBOARD_VERSION,
+    groups: [{ id: 'g1', name: GROUP }],
+    widgets: Array.from({ length: widgets }, (_, index) => ({
+      key: `w${index + 1}`,
+      widget: { kind: 'queue', library: LIBRARY },
+      group: 'g1',
+      x: 0,
+      y: index * 2,
+      w: 4,
+      h: 2,
+      libraryName: null,
+    })),
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') {
+        sent.push('GET')
+        return { ok: true, status: 200, json: async () => ({ layout: board(2) }) }
+      }
+      sent.push(`PUT ${(JSON.parse(String(init.body)) as StoredLayout).widgets.length}`)
+      if (sent.length === 1) await held
+      return { ok: true, status: 204, json: async () => null }
+    }),
+  )
+  const first = saveLayout(board(1))
+  const second = saveLayout(board(2))
+  const read = loadLayout(LIBRARY, GROUP)
+  await new Promise((done) => setTimeout(done, 10))
+  expect(sent).toEqual(['PUT 1'])
+  release()
+  await Promise.all([first, second])
+  expect((await read).widgets).toHaveLength(2)
+  expect(sent).toEqual(['PUT 1', 'PUT 2', 'GET'])
 })

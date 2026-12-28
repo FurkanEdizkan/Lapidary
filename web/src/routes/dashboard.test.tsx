@@ -195,8 +195,9 @@ type Call = { url: string; method: string; body: { widgets?: { key: string }[] }
  * what the page last sent. Each test starts with an account whose board is empty; `null` is one never arranged.
  */
 let kept: unknown = null
-/** What a `PUT` answers. */
+/** What a `PUT` answers, and what a `GET` does. */
 let keeps = 204
+let reads = 200
 /** The layout requests, apart from `calls`: every count in this file is of the requests the board itself makes. */
 let layoutCalls: Call[] = []
 
@@ -215,7 +216,10 @@ function stub(widgets: readonly StoredWidget[], override: Record<string, WidgetR
       const body = init?.body === undefined ? undefined : JSON.parse(String(init.body))
       if (url.includes('/api/dashboard/layout')) {
         layoutCalls.push({ url, method: init?.method ?? 'GET', body })
-        if (init?.method !== 'PUT') return { ok: true, status: 200, json: async () => ({ layout: kept }) }
+        if (init?.method !== 'PUT') {
+          if (reads >= 400) return { ok: false, status: reads, json: async () => ({ message: 'refused' }) }
+          return { ok: true, status: 200, json: async () => ({ layout: kept }) }
+        }
         if (keeps >= 400) return { ok: false, status: keeps, json: async () => ({ message: 'refused' }) }
         kept = body
         return { ok: true, status: 204, json: async () => null }
@@ -289,6 +293,7 @@ beforeEach(() => {
   window.localStorage.clear()
   kept = { version: DASHBOARD_VERSION, groups: [{ id: 'g1', name: strings.dashboard.defaultGroup }], widgets: [] }
   keeps = 204
+  reads = 200
   layoutCalls = []
   FakeSource.made = []
   vi.stubGlobal('EventSource', FakeSource)
@@ -453,18 +458,18 @@ test('the arrow keys move a widget, say where it went, and cost no request', asy
   fireEvent.keyDown(handle, { key: 'ArrowDown' })
   // Past the widget below it: rows are computed, so "down" is a reorder and the two swap.
   expect(announced()).toBe(strings.dashboard.moved(title, strings.dashboard.defaultGroup, 1, 3))
-  expect(stored().widgets.find((entry) => entry.key === 'w1')?.y).toBe(2)
+  await waitFor(() => expect(stored().widgets.find((entry) => entry.key === 'w1')?.y).toBe(2))
 
   fireEvent.keyDown(handle, { key: 'ArrowRight' })
   expect(announced()).toBe(strings.dashboard.moved(title, strings.dashboard.defaultGroup, 2, 3))
 
   fireEvent.keyDown(handle, { key: 'ArrowUp' })
-  expect(stored().widgets.find((entry) => entry.key === 'w1')?.y).toBe(0)
+  await waitFor(() => expect(stored().widgets.find((entry) => entry.key === 'w1')?.y).toBe(0))
 
   // Shift resizes, inside the kind's limits, and says the new size rather than the place.
   fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true })
   expect(announced()).toBe(strings.dashboard.resized(title, 5, 2))
-  expect(stored().widgets.find((entry) => entry.key === 'w1')?.w).toBe(5)
+  await waitFor(() => expect(stored().widgets.find((entry) => entry.key === 'w1')?.w).toBe(5))
 
   // Four moves and a resize, and the page has still made one request in its life.
   expect(resolves(calls)).toHaveLength(1)
@@ -1014,4 +1019,49 @@ test('a change the account did not keep says so', async () => {
   const menu = await openMenu(strings.dashboard.widgetMenu(title))
   fireEvent.click(within(menu).getByRole('button', { name: strings.dashboard.removeWidget }))
   await screen.findByText(strings.dashboard.saveFailed)
+})
+
+/**
+ * H5: a browser whose tiles are all about somebody else's libraries holds somebody else's arrangement. Moving it would
+ * hand this person an empty board and take it from its owner, so it stays where it is and they get the default.
+ */
+test("a browser holding only somebody else's tiles is left for them, and the default drawn", async () => {
+  kept = null
+  const FOREIGN = '01931b6e-0000-7000-8000-0000000000ee' as LibraryId
+  const browser: StoredLayout = {
+    version: DASHBOARD_VERSION,
+    groups: [{ id: 'g1', name: 'Workshop' }],
+    widgets: [
+      widget('w1', { kind: 'recent', library: FOREIGN, limit: 6 }, { x: 0, y: 0, w: 4, h: 4 }),
+      widget('w2', { kind: 'instanceStorage' }, { x: 4, y: 0, w: 8, h: 2 }),
+    ],
+  }
+  window.localStorage.setItem(DASHBOARD_KEY, JSON.stringify(browser))
+  stub(defaultLayout(LIBRARY, strings.dashboard.defaultGroup).widgets)
+  renderPage()
+  await screen.findByText('Mounting brackets')
+  expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+  expect(window.localStorage.getItem(DASHBOARD_KEY)).toBe(JSON.stringify(browser))
+})
+
+/**
+ * The client outlives the page. A return whose layout cannot be read must not draw the one this client read on the
+ * first visit: it predates that visit's changes, and the next change would put it back over them.
+ */
+test("a return visit whose layout cannot be read says so, rather than drawing the first visit's", async () => {
+  seed(TWELVE.slice(0, 2))
+  stub(TWELVE)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const first = renderPage(client)
+  const title = strings.dashboard.inLibrary(strings.dashboard.storageLabel, NAME)
+  await screen.findAllByText(/in your folders/)
+  const menu = await openMenu(strings.dashboard.widgetMenu(title))
+  fireEvent.click(within(menu).getByRole('button', { name: strings.dashboard.removeWidget }))
+  await waitFor(() => expect(layoutCalls.filter((call) => call.method === 'PUT')).toHaveLength(1))
+  first.unmount()
+  await new Promise((done) => setTimeout(done, 10))
+  reads = 500
+  renderPage(client)
+  await screen.findByText(strings.dashboard.loadFailed)
+  expect(screen.queryAllByRole('article')).toHaveLength(0)
 })

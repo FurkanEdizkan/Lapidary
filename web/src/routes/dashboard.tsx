@@ -56,15 +56,18 @@ function RouteComponent() {
 
 export function DashboardPage({ library }: { library: LibraryId }) {
   /*
-    The layout, asked for once a visit and drawn only from this visit's answer: a cached one from an earlier visit
-    could be an arrangement since changed in another browser. The board then holds it as state, so the answer
-    arriving again cannot replace one somebody is in the middle of dragging.
+    The layout, asked for once a visit and drawn only from this visit's answer: one cached from an earlier visit
+    predates that visit's changes, so it is not kept at all (`gcTime: 0`) and a failed read says so rather than
+    drawing it. The board then holds the layout as state, so nothing arriving later replaces one somebody is in the
+    middle of dragging.
   */
   const loaded = useQuery({
     queryKey: ['dashboard', 'layout'],
     queryFn: () => loadLayout(homeLibrary(), strings.dashboard.defaultGroup),
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
     retry: false,
   })
   if (loaded.isFetchedAfterMount && loaded.data !== undefined) {

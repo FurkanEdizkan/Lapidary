@@ -293,20 +293,28 @@ export function defaultLayout(library: LibraryId, defaultGroupName: string): Sto
 
 /** `GET /api/dashboard/layout`: the person's kept layout as the server holds it, or `null` while they have none. */
 async function fetchLayout(): Promise<unknown> {
+  await saving
   const response = await fetch('/api/dashboard/layout')
   if (!response.ok) throw new Error(`the dashboard layout answered ${response.status}`)
   const answer = (await response.json()) as DashboardLayout | null
   return answer === null || typeof answer !== 'object' ? null : (answer.layout ?? null)
 }
 
-/** `PUT /api/dashboard/layout`: keeps the arrangement on the person's account. */
-export async function saveLayout(layout: StoredLayout): Promise<void> {
-  const response = await fetch('/api/dashboard/layout', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(layout),
+/** The saves sent so far, one after another, so an older arrangement can never land last and be the one kept. */
+let saving: Promise<unknown> = Promise.resolve()
+
+/** `PUT /api/dashboard/layout`: keeps the arrangement on the person's account, after every save before it. */
+export function saveLayout(layout: StoredLayout): Promise<void> {
+  const sent = saving.then(async () => {
+    const response = await fetch('/api/dashboard/layout', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(layout),
+    })
+    if (!response.ok) throw new Error(`saving the dashboard layout answered ${response.status}`)
   })
-  if (!response.ok) throw new Error(`saving the dashboard layout answered ${response.status}`)
+  saving = sent.catch(() => undefined)
+  return sent
 }
 
 /**
@@ -329,8 +337,9 @@ function browserLayout(defaultGroupName: string): StoredLayout | null {
  * layouts were per person, moved to their account; else the default.
  *
  * The move drops every widget about a library that is not theirs, because two people shared this browser's one key
- * and the other's tiles would only say "No library with that id exists". The browser's key is removed only after
- * the server has kept the layout, so a move that failed is tried again next visit.
+ * and the other's tiles would only say "No library with that id exists". When that leaves nothing about a library of
+ * theirs, the arrangement is somebody else's: it stays in the browser for them and this person gets the default. The
+ * browser's key is removed only after the server has kept the layout, so a move that failed is tried again next visit.
  */
 export async function loadLayout(home: LibraryId, defaultGroupName: string): Promise<StoredLayout> {
   const kept = await fetchLayout()
@@ -345,6 +354,10 @@ export async function loadLayout(home: LibraryId, defaultGroupName: string): Pro
       return library === null || theirs.has(library)
     }),
   }
+  const somebodyElses =
+    moved.widgets.length < browser.widgets.length &&
+    !moved.widgets.some((stored) => libraryOf(stored.widget) !== null)
+  if (somebodyElses) return defaultLayout(home, defaultGroupName)
   try {
     await saveLayout(moved)
     window.localStorage.removeItem(DASHBOARD_KEY)
