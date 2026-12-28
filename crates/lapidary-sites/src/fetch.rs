@@ -160,12 +160,14 @@ impl Net {
         }
     }
 
-    /// For tests that serve a site from `127.0.0.1`: that one address is let through, and every
-    /// other refusal still applies.
+    /// For tests that serve a site on this machine: its loopback address in each family, `127.0.0.1`
+    /// and `::1`, is let through, and every other refusal still applies. Both, because `localhost`
+    /// resolves to both on some machines (GitHub's runners), and every address a name answers with
+    /// must pass.
     #[cfg(any(test, feature = "testing"))]
     pub fn allowing_loopback() -> Net {
         Net {
-            policy: Policy::Exempt(Ipv4Addr::LOCALHOST.into()),
+            policy: Policy::Loopback,
         }
     }
 
@@ -210,7 +212,7 @@ impl Net {
 enum Policy {
     PublicOnly,
     #[cfg(any(test, feature = "testing"))]
-    Exempt(IpAddr),
+    Loopback,
 }
 
 async fn follow(url: &str, ask: &Ask, policy: Policy) -> Result<Answer, FetchError> {
@@ -344,7 +346,9 @@ async fn read_capped(mut response: reqwest::Response, cap: usize) -> Result<Vec<
 /// its RFC so the list can be checked against one.
 fn allowed(ip: IpAddr, policy: Policy) -> bool {
     #[cfg(any(test, feature = "testing"))]
-    if policy == Policy::Exempt(ip) {
+    if policy == Policy::Loopback
+        && (ip == IpAddr::V4(Ipv4Addr::LOCALHOST) || ip == IpAddr::V6(Ipv6Addr::LOCALHOST))
+    {
         return true;
     }
     let _ = policy;
@@ -543,8 +547,8 @@ mod tests {
 
 /// The HTTP half: redirects, caps and content types, against a server on loopback.
 ///
-/// Loopback is the first thing this module refuses, so these run under `Policy::Exempt` —
-/// which exempts **that one address** and nothing else. Every other refusal still applies,
+/// Loopback is the first thing this module refuses, so these run under `Policy::Loopback` —
+/// which exempts **`127.0.0.1` and `::1`** and nothing else. Every other refusal still applies,
 /// which is what lets the redirect tests below mean something.
 #[cfg(test)]
 mod http_tests {
@@ -557,11 +561,20 @@ mod http_tests {
     ///
     /// The task is detached and dies with the test; a `JoinHandle` nobody awaits is exactly
     /// what a fixture server wants.
+    ///
+    /// Also on `::1` at the same port when the machine has it, so a redirect to `localhost` reaches
+    /// the server whichever family the name answers with first.
     async fn serve(app: axum::Router) -> String {
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .expect("a port");
         let port = listener.local_addr().expect("its address").port();
+        if let Ok(v6) = tokio::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)).await {
+            let app = app.clone();
+            tokio::spawn(async move {
+                let _ = axum::serve(v6, app).await;
+            });
+        }
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
