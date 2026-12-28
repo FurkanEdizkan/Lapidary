@@ -17,7 +17,7 @@
 //! entirely rather than rejecting it as an invalid id.
 
 use crate::AppState;
-use crate::filters::FilterSearch;
+use crate::filters::{CreatorChoice, FilterSearch};
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -218,6 +218,9 @@ pub struct PageQuery {
     field_min: Option<String>,
     #[serde(default, deserialize_with = "empty_str_as_none")]
     field_max: Option<String>,
+    /// One creator's id, or `none` for the parts with no creator (C2). Anything else is a 400.
+    #[serde(default, deserialize_with = "empty_str_as_none")]
+    creator: Option<CreatorChoice>,
     /// `volume`, `surface_area`, `longest_side` or `triangles`, largest first. Absent — or
     /// anything else, for the reason `state` gives — is newest first. A search ignores it:
     /// relevance is a search's order.
@@ -263,6 +266,7 @@ pub async fn page(
         field_value,
         field_min,
         field_max,
+        creator,
         sort,
     } = match query {
         Ok(Query(query)) => query,
@@ -289,6 +293,7 @@ pub async fn page(
         field_value,
         field_min,
         field_max,
+        creator,
     };
     let sort = sort
         .as_deref()
@@ -377,6 +382,7 @@ pub(crate) async fn grid_rows(
         tag,
         field: field.exact.as_deref(),
         field_range: field.range.as_deref(),
+        creator: search.creator.map(|choice| choice.0),
     };
     let repository = PgParts(db.clone());
     match query {
@@ -394,6 +400,10 @@ pub struct FacetValue {
     pub value: String,
     #[ts(type = "number | null")]
     pub count: Option<u64>,
+    /// What to call `value` where it is an id: a creator's name (C2). Absent elsewhere, and for `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -404,6 +414,9 @@ pub struct Facets {
     pub materials: Vec<FacetValue>,
     /// The tags people gave the parts. Empty until somebody tags one.
     pub tags: Vec<FacetValue>,
+    /// Who made the parts (C2): a creator's id labelled with its name, by name, then `none` for the parts with no
+    /// creator. Never narrowed by its own choice.
+    pub creators: Vec<FacetValue>,
     /// Each choice field offered as a filter, with how many of the parts hold each of its values. A field
     /// filter never narrows its own field's counts.
     pub fields: Vec<FieldFacet>,
@@ -442,6 +455,8 @@ pub struct FacetQuery {
     field_min: Option<String>,
     #[serde(default, deserialize_with = "empty_str_as_none")]
     field_max: Option<String>,
+    #[serde(default, deserialize_with = "empty_str_as_none")]
+    creator: Option<CreatorChoice>,
 }
 
 /// `GET /api/libraries/{id}/facets` — the formats, materials and tags among the parts `page`
@@ -464,10 +479,12 @@ pub async fn facets(
         field_value,
         field_min,
         field_max,
+        creator,
     } = match query {
         Ok(Query(query)) => query,
         Err(rejection) => return bad_query(&rejection),
     };
+    let creator = creator.map(|choice| choice.0);
     // The field a field filter is on, whose own counts it never narrows.
     let filtered = field
         .as_deref()
@@ -504,6 +521,7 @@ pub async fn facets(
             .map(|value| FacetValue {
                 value: value.value,
                 count: value.count,
+                label: value.label,
             })
             .collect()
     };
@@ -532,6 +550,7 @@ pub async fn facets(
                     field.range.as_deref(),
                     filtered.as_deref(),
                     &keys,
+                    creator,
                 )
                 .await?
         };
@@ -547,6 +566,7 @@ pub async fn facets(
             tag.as_deref(),
             field.exact.as_deref(),
             field.range.as_deref(),
+            creator,
         ),
         choices,
     );
@@ -555,6 +575,7 @@ pub async fn facets(
             formats,
             materials,
             tags,
+            creators,
         },
         (keys, mut counted),
     ) = match (grid, choices) {
@@ -565,6 +586,7 @@ pub async fn facets(
         formats: values(formats),
         materials: values(materials),
         tags: values(tags),
+        creators: values(creators),
         fields: keys
             .into_iter()
             .map(|key| FieldFacet {

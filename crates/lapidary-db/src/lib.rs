@@ -19,7 +19,7 @@ mod touches;
 mod wall;
 
 pub use accounts::{PgAccounts, PgSettings, UserRow};
-pub use creators::{PgCreators, creator_name};
+pub use creators::{CreatorRow, Merged, PgCreators, Renamed, creator_name};
 pub use custom_fields::{
     CustomFieldPatch, CustomFieldRow, MAX_FIELDS, MAX_INDEXED, PgCustomFields, ValueSet,
 };
@@ -29,10 +29,10 @@ pub use events::{CHANGE_CHANNEL, listen_for_changes};
 pub use folders::{FolderRow, PgFolders};
 pub use jobs::{FAILED_SAMPLE, JOB_CHANNEL, JobRow, PgJobs};
 pub use repo::{
-    Access, BundlePartRow, BundleRevisionRow, BundleSource, DownloadSource, EXACT_FACET_ROWS,
-    FacetValue, Framing, GridFacets, GridQuery, ImageBytes, IngestRequest, InstanceStorage,
-    LibraryRow, MoveRow, MoveSource, NewPartImage, NewPartSource, PartDetailRow, PartImageRow,
-    PartRepository, PartRow, PartSourceRow, PgBlobs, PgIngest, PgParts, ReapReport,
+    Access, BundlePartRow, BundleRevisionRow, BundleSource, CreatorFilter, DownloadSource,
+    EXACT_FACET_ROWS, FacetValue, Framing, GridFacets, GridQuery, ImageBytes, IngestRequest,
+    InstanceStorage, LibraryRow, MoveRow, MoveSource, NewPartImage, NewPartSource, PartDetailRow,
+    PartImageRow, PartRepository, PartRow, PartSourceRow, PgBlobs, PgIngest, PgParts, ReapReport,
     RenderCacheFreed, RevisionSource, Sort, StorageTotals, StoredBlobRow,
 };
 pub use revisions::{CurrentRevision, PgRevisions, RevisionRequest, RevisionRow};

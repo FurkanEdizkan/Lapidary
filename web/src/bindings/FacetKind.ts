@@ -3,4 +3,4 @@
 /**
  * Which facet a [`Widget::Facet`] counts.
  */
-export type FacetKind = "format" | "material" | "tag";
+export type FacetKind = "format" | "material" | "tag" | "creator";

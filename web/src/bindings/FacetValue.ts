@@ -4,4 +4,8 @@
  * One source format, and how many of the grid's parts carry it. `count` is `null` past the
  * exact-count threshold, where only the values that occur are shown.
  */
-export type FacetValue = { value: string, count: number | null, };
+export type FacetValue = { value: string, count: number | null, 
+/**
+ * What to call `value` where it is an id: a creator's name (C2). Absent elsewhere, and for `none`.
+ */
+label?: string, };

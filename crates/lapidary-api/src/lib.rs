@@ -396,6 +396,8 @@ fn guarded(db: PgPool) -> Router<AppState> {
         // reason Phase 6's two below give. Not the facet panel: these count over the whole
         // library and never withhold a count. See `tags.rs`.
         .merge(tags::reads())
+        // A library's creators, and each creator's page, rename and merge (C2). See `creator.rs`.
+        .merge(creator::routes())
         // Its own file so that the dashboard goal never edits this chain. Phase 6's other
         // router was `likeness`, and it went with shape similarity (R3).
         .merge(dashboard::routes())

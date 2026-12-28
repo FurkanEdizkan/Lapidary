@@ -28,6 +28,42 @@ pub fn creator_name(raw: &str) -> Option<String> {
 
 pub struct PgCreators(pub PgPool);
 
+/// One creator as its page shows it (C2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatorRow {
+    pub id: CreatorId,
+    pub owner: UserId,
+    pub name: String,
+    /// Every spelling that lands on it, its own name's among them, as the keys they are matched by.
+    pub aliases: Vec<String>,
+    /// The model sites its parts were imported from, by name.
+    pub sites: Vec<String>,
+    /// How many parts it made, in all the owner's libraries.
+    pub parts: i64,
+}
+
+/// What [`PgCreators::rename`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renamed {
+    /// Renamed, to this name as kept.
+    Done(String),
+    /// The name is another of the owner's creators, by its name or an alias: a merge, not a rename.
+    Taken(CreatorId),
+    /// A blank name.
+    Blank,
+    NoSuchCreator,
+}
+
+/// What [`PgCreators::merge`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Merged {
+    Done,
+    /// Either creator is not the person's, or there is no such creator.
+    NoSuchCreator,
+    /// A creator merged into itself.
+    Same,
+}
+
 impl PgCreators {
     /// The person's creator that `name` is an alias of, made with `name` as its own name when there is none. `None`
     /// for a blank name.
@@ -75,6 +111,207 @@ impl PgCreators {
             tx.rollback().await?;
         }
         Err(DbError::CreatorRaced { name })
+    }
+
+    /// Whose creator this is, or `None` for no such creator: what `auth::scope` checks a creator in a path against.
+    pub async fn owner(&self, creator: CreatorId) -> Result<Option<UserId>, DbError> {
+        let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner_id FROM creator WHERE id = $1")
+            .bind(creator.as_uuid())
+            .fetch_optional(&self.0)
+            .await?;
+        Ok(owner.map(UserId::from_uuid))
+    }
+
+    /// One creator, with its aliases, the sites its parts came from and how many parts it made (C2).
+    pub async fn get(&self, creator: CreatorId) -> Result<Option<CreatorRow>, DbError> {
+        let row: Option<(Uuid, String)> =
+            sqlx::query_as("SELECT owner_id, name FROM creator WHERE id = $1")
+                .bind(creator.as_uuid())
+                .fetch_optional(&self.0)
+                .await?;
+        let Some((owner, name)) = row else {
+            return Ok(None);
+        };
+        let aliases: Vec<String> =
+            sqlx::query_scalar("SELECT key FROM creator_alias WHERE creator_id = $1 ORDER BY key")
+                .bind(creator.as_uuid())
+                .fetch_all(&self.0)
+                .await?;
+        let sites: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT s.vendor FROM part_source s JOIN part p ON p.id = s.part_id \
+             WHERE p.creator_id = $1 AND s.vendor IS NOT NULL ORDER BY 1",
+        )
+        .bind(creator.as_uuid())
+        .fetch_all(&self.0)
+        .await?;
+        let parts: i64 = sqlx::query_scalar("SELECT count(*) FROM part WHERE creator_id = $1")
+            .bind(creator.as_uuid())
+            .fetch_one(&self.0)
+            .await?;
+        Ok(Some(CreatorRow {
+            id: creator,
+            owner: UserId::from_uuid(owner),
+            name,
+            aliases,
+            sites,
+            parts,
+        }))
+    }
+
+    /// Every creator of the library's owner, with how many of this library's parts each made: most first, then by
+    /// name. Counted over the library's parts as the grid's creator facet counts them unfiltered, so the two agree.
+    /// A creator with none here is listed with 0, for "Merge into…", which offers all of the person's.
+    pub async fn in_library(
+        &self,
+        library: LibraryId,
+    ) -> Result<Vec<(CreatorId, String, i64)>, DbError> {
+        let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+            "SELECT c.id, c.name, count(p.id) FROM creator c \
+             LEFT JOIN part p ON p.creator_id = c.id AND p.library_id = $1 \
+             WHERE c.owner_id = (SELECT owner_id FROM library WHERE id = $1) \
+             GROUP BY c.id, c.name ORDER BY count(p.id) DESC, lower(c.name), c.id",
+        )
+        .bind(library.as_uuid())
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, count)| (CreatorId::from_uuid(id), name, count))
+            .collect())
+    }
+
+    /// Call a creator something else (C2). The old name stays an alias, so a page that still says it lands here; the new
+    /// one becomes one, unless it is already another of the owner's creators, which is a merge. Every part's copy of
+    /// the name changes in the same transaction, a batch a statement, so search finds the parts under the new name and
+    /// no statement outruns the interactive ceiling.
+    pub async fn rename(&self, creator: CreatorId, name: &str) -> Result<Renamed, DbError> {
+        let Some(name) = creator_name(name) else {
+            return Ok(Renamed::Blank);
+        };
+        let mut tx = self.0.begin().await?;
+        let owner: Option<Uuid> =
+            sqlx::query_scalar("SELECT owner_id FROM creator WHERE id = $1 FOR UPDATE")
+                .bind(creator.as_uuid())
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some(owner) = owner else {
+            tx.rollback().await?;
+            return Ok(Renamed::NoSuchCreator);
+        };
+        sqlx::query(
+            "INSERT INTO creator_alias (owner_id, key, creator_id) VALUES ($1, lower(btrim($2)), $3) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(owner)
+        .bind(&name)
+        .bind(creator.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        let holder: Uuid = sqlx::query_scalar(
+            "SELECT creator_id FROM creator_alias WHERE owner_id = $1 AND key = lower(btrim($2))",
+        )
+        .bind(owner)
+        .bind(&name)
+        .fetch_one(&mut *tx)
+        .await?;
+        if holder != creator.as_uuid() {
+            tx.rollback().await?;
+            return Ok(Renamed::Taken(CreatorId::from_uuid(holder)));
+        }
+        sqlx::query("UPDATE creator SET name = $2 WHERE id = $1")
+            .bind(creator.as_uuid())
+            .bind(&name)
+            .execute(&mut *tx)
+            .await?;
+        loop {
+            let batch = sqlx::query(
+                "UPDATE part SET creator_name = $2 WHERE id IN \
+                   (SELECT id FROM part WHERE creator_id = $1 AND creator_name IS DISTINCT FROM $2 LIMIT $3)",
+            )
+            .bind(creator.as_uuid())
+            .bind(&name)
+            .bind(FILL_BATCH)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if batch < FILL_BATCH as u64 {
+                break;
+            }
+        }
+        tx.commit().await?;
+        Ok(Renamed::Done(name))
+    }
+
+    /// Fold `from` into `into`, two names for one person (C2): its parts take `into` and its name, its aliases join
+    /// `into`, so an import under any of its names lands on `into` from now on, a saved filter on it filters by `into`,
+    /// and it goes. Both must be `owner`'s, checked here for `into`, which comes from a request body: either being
+    /// somebody else's, or nobody's, is [`Merged::NoSuchCreator`] and changes nothing.
+    pub async fn merge(
+        &self,
+        from: CreatorId,
+        into: CreatorId,
+        owner: UserId,
+    ) -> Result<Merged, DbError> {
+        if from == into {
+            return Ok(Merged::Same);
+        }
+        let mut tx = self.0.begin().await?;
+        // Both, locked in id order, so two merges of the same pair the other way round cannot deadlock.
+        let locked: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, name FROM creator WHERE id = ANY($1) AND owner_id = $2 ORDER BY id FOR UPDATE",
+        )
+        .bind([from.as_uuid(), into.as_uuid()])
+        .bind(owner.as_uuid())
+        .fetch_all(&mut *tx)
+        .await?;
+        let survivor = locked
+            .iter()
+            .find(|(id, _)| *id == into.as_uuid())
+            .map(|(_, name)| name.clone());
+        let (2, Some(name)) = (locked.len(), survivor) else {
+            tx.rollback().await?;
+            return Ok(Merged::NoSuchCreator);
+        };
+        loop {
+            let batch = sqlx::query(
+                "UPDATE part SET creator_id = $2, creator_name = $3 WHERE id IN \
+                   (SELECT id FROM part WHERE creator_id = $1 LIMIT $4)",
+            )
+            .bind(from.as_uuid())
+            .bind(into.as_uuid())
+            .bind(&name)
+            .bind(FILL_BATCH)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if batch < FILL_BATCH as u64 {
+                break;
+            }
+        }
+        // Before the delete, which would take them with it.
+        sqlx::query("UPDATE creator_alias SET creator_id = $2 WHERE creator_id = $1")
+            .bind(from.as_uuid())
+            .bind(into.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+        // The one place this crate reads inside a saved filter besides its category: one naming `from` would
+        // otherwise filter by nobody and show an empty grid.
+        sqlx::query(
+            "UPDATE saved_filter SET search = jsonb_set(search, '{creator}', to_jsonb($2::text)) \
+             WHERE search->>'creator' = $1::text \
+               AND library_id IN (SELECT id FROM library WHERE owner_id = $3)",
+        )
+        .bind(from.as_uuid())
+        .bind(into.as_uuid())
+        .bind(owner.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM creator WHERE id = $1")
+            .bind(from.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Merged::Done)
     }
 
     /// Set a part's creator by a person's choice, or clear it with `None`; the id and the copy of the name together.

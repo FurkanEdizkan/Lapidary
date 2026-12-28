@@ -12,6 +12,11 @@ materials: Array<FacetValue>,
  */
 tags: Array<FacetValue>, 
 /**
+ * Who made the parts (C2): a creator's id labelled with its name, by name, then `none` for the parts with no
+ * creator. Never narrowed by its own choice.
+ */
+creators: Array<FacetValue>, 
+/**
  * Each choice field offered as a filter, with how many of the parts hold each of its values. A field
  * filter never narrows its own field's counts.
  */

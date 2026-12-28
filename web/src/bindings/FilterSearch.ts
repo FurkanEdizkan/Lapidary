@@ -13,4 +13,8 @@ field?: string, fieldValue?: string,
 /**
  * With `field`, a number field's range in place of `fieldValue`: either bound, or both.
  */
-fieldMin?: string, fieldMax?: string, };
+fieldMin?: string, fieldMax?: string, 
+/**
+ * One creator's id, or `none` for the parts with no creator (C2).
+ */
+creator?: string, };

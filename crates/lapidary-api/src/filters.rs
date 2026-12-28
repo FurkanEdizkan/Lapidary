@@ -13,8 +13,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use lapidary_core::{FolderId, LibraryId, SavedFilterId};
-use lapidary_db::{DbError, FilterMove, PgFolders, PgSavedFilters};
+use lapidary_core::{CreatorId, FolderId, LibraryId, SavedFilterId};
+use lapidary_db::{CreatorFilter, DbError, FilterMove, PgFolders, PgSavedFilters};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -59,6 +59,44 @@ pub struct FilterSearch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub field_max: Option<String>,
+    /// One creator's id, or `none` for the parts with no creator (C2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "string")]
+    pub creator: Option<CreatorChoice>,
+}
+
+/// The grid's creator filter as a URL or a saved filter carries it (C2): a creator's id, or `none`. Anything else is
+/// refused where it is read, rather than filtering by nobody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CreatorChoice(pub CreatorFilter);
+
+impl std::str::FromStr for CreatorChoice {
+    type Err = &'static str;
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        if raw == "none" {
+            return Ok(Self(CreatorFilter::None));
+        }
+        uuid::Uuid::try_parse(raw)
+            .map(|id| Self(CreatorFilter::Is(CreatorId::from_uuid(id))))
+            .map_err(|_| "a creator is named by its id, or `none` for the parts with no creator")
+    }
+}
+
+impl TryFrom<String> for CreatorChoice {
+    type Error = &'static str;
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        raw.parse()
+    }
+}
+
+impl From<CreatorChoice> for String {
+    fn from(choice: CreatorChoice) -> Self {
+        match choice.0 {
+            CreatorFilter::Is(creator) => creator.as_uuid().to_string(),
+            CreatorFilter::None => "none".to_owned(),
+        }
+    }
 }
 
 /// One saved filter.
@@ -324,6 +362,7 @@ fn tidy(search: FilterSearch) -> Result<FilterSearch, (&'static str, String)> {
         field_value: keep(search.field_value)?,
         field_min: keep(search.field_min)?,
         field_max: keep(search.field_max)?,
+        creator: search.creator,
     };
     // A field with neither a value nor a bound, or either without its field, filters nothing.
     let tidied = if tidied.field.is_none()
